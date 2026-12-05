@@ -278,6 +278,12 @@ const buildKageThemeHelpers = (data: ThemeRenderData): Record<string, HelperFn> 
     return matched ? options.fn(this) : options.inverse(this)
   }
 
+  helpers.page_url = (...args: unknown[]) => {
+    const pageNum = Number(args.length > 1 ? args[0] : 1)
+    if (!Number.isFinite(pageNum) || pageNum <= 1) return "/"
+    return `/page/${Math.floor(pageNum)}/`
+  }
+
   helpers.pagination = () => {
     const p = data.pagination
     if (!p || p.pages <= 1) return ""
@@ -298,6 +304,16 @@ const buildKageThemeHelpers = (data: ThemeRenderData): Record<string, HelperFn> 
     }
     const hash = options?.hash ?? {}
     let list = [...items]
+    if (typeof hash.visibility === "string" && hash.visibility !== "all") {
+      const allowed = new Set(hash.visibility.split(",").map((s) => s.trim()))
+      list = list.filter((item) => {
+        const vis =
+          item && typeof item === "object" && "visibility" in item
+            ? String((item as { visibility?: unknown }).visibility ?? "public")
+            : "public"
+        return allowed.has(vis)
+      })
+    }
     const from = hash.from !== undefined ? Math.max(1, Number(hash.from)) : 1
     const to = hash.to !== undefined ? Number(hash.to) : list.length
     list = list.slice(from - 1, to)
@@ -372,7 +388,16 @@ const buildKageThemeHelpers = (data: ThemeRenderData): Record<string, HelperFn> 
     const hash = options?.hash ?? {}
     const kind = String(resource ?? "posts")
     const limit = hash.limit === "all" ? Number.MAX_SAFE_INTEGER : Number(hash.limit ?? 15)
-    const filter = typeof hash.filter === "string" ? hash.filter : undefined
+    const rawFilter = typeof hash.filter === "string" ? hash.filter : undefined
+    const filter = rawFilter
+      ? rawFilter.replace(/\{\{([^}]+)\}\}/g, (_m, expr: string) => {
+          const key = expr.trim()
+          const ctx = this && typeof this === "object" ? (this as Record<string, unknown>) : {}
+          const val = ctx[key]
+          return val !== undefined && val !== null ? String(val) : ""
+        })
+      : undefined
+    const order = typeof hash.order === "string" ? hash.order.trim().toLowerCase() : ""
 
     if (kind === "posts" || kind === "pages") {
       let pool = [...(data.allPosts ?? data.posts ?? [])].filter((p) =>
@@ -385,6 +410,11 @@ const buildKageThemeHelpers = (data: ThemeRenderData): Record<string, HelperFn> 
         } catch {
           pool = []
         }
+      }
+      if (order.startsWith("published_at asc")) {
+        pool.sort((a, b) => (a.published_at ?? a.created_at).localeCompare(b.published_at ?? b.created_at))
+      } else if (order.startsWith("published_at desc")) {
+        pool.sort((a, b) => (b.published_at ?? b.created_at).localeCompare(a.published_at ?? a.created_at))
       }
       const sliced = pool.slice(0, limit)
       return options.fn({ [kind]: sliced, pagination: { total: pool.length, limit, page: 1, pages: 1 } })
