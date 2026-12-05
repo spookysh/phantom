@@ -342,4 +342,62 @@ describe("GScan Validation & Handlebars Starter Themes", () => {
     expect(customHtml).toContain("HOME|Hello Kage:")
     expect(customHtml).toContain("2 posts")
   })
+
+  test("renders starter themes under strict edge CSP with globalThis.Function disabled (zero eval)", () => {
+    const post = samplePost()
+    const site = {
+      title: "Strict CSP Site",
+      description: "Zero eval or new Function",
+      url: "https://csp.example.test",
+      logo: null,
+      icon: null,
+      cover_image: null,
+      accent_color: "#8b5cf6",
+      locale: "en",
+      timezone: "Etc/UTC",
+      navigation: [{ label: "Home", url: "/" }],
+      secondary_navigation: [],
+      twitter: null,
+      facebook: null
+    }
+
+    const OriginalFunction = globalThis.Function
+    globalThis.Function = (() => {
+      throw new EvalError("Code generation from strings disallowed for this context")
+    }) as unknown as FunctionConstructor
+
+    try {
+      for (const starter of STARTER_THEMES) {
+        // Bust AST cache with unique template comment so parsing + execution both run under CSP trap
+        const files = {
+          ...starter.files,
+          "index.hbs": `${starter.files["index.hbs"]}\n{{!-- csp-check-${starter.name} --}}`
+        }
+        const homeHtml = renderThemeTemplate(files, "index.hbs", {
+          site,
+          contexts: ["home", "index"],
+          metaTitle: site.title,
+          ghostHeadHtml: "<!--csp-head-->",
+          ghostFootHtml: "<!--csp-foot-->",
+          posts: [post],
+          allPosts: [post]
+        })
+        expect(homeHtml).toContain("Strict CSP Site")
+        expect(homeHtml).toContain("Hello Kage")
+
+        const postHtml = renderThemeTemplate(files, "post.hbs", {
+          site,
+          contexts: ["post"],
+          metaTitle: post.title,
+          ghostHeadHtml: "<!--csp-head-->",
+          ghostFootHtml: "<!--csp-foot-->",
+          post,
+          allPosts: [post]
+        })
+        expect(postHtml).toContain("Hello Kage")
+      }
+    } finally {
+      globalThis.Function = OriginalFunction
+    }
+  })
 })

@@ -1,5 +1,5 @@
+import type { AST } from "@handlebars/parser"
 import dayjs from "dayjs"
-import Handlebars from "handlebars"
 import { compilePostNqlPredicate } from "../nql/index.ts"
 import {
   escapeHtml,
@@ -8,6 +8,16 @@ import {
   type KageTagApi,
   normalizeSiteUrl
 } from "../types.ts"
+import {
+  BUILTIN_HELPERS,
+  createFrame,
+  type HelperFn,
+  type HelperOptions,
+  makeContentForHelpers,
+  parseTemplateSource,
+  runTemplateSync,
+  SafeString
+} from "./ast-interpreter.ts"
 
 export interface ThemeSiteContext {
   readonly title: string
@@ -52,7 +62,7 @@ export interface ThemeRenderData {
   readonly allAuthors?: ReadonlyArray<KageAuthorApi>
 }
 
-const LAYOUT_RE = /\{\{!<\s*([a-zA-Z0-9_/-]+)\s*\}\}/
+const MAX_LAYOUT_DEPTH = 8
 
 const formatRelativeTime = (date: dayjs.Dayjs): string => {
   const diffSec = Math.round((Date.now() - date.valueOf()) / 1000)
@@ -69,14 +79,19 @@ const formatRelativeTime = (date: dayjs.Dayjs): string => {
   return years === 1 ? "a year ago" : `${years} years ago`
 }
 
-const registerGhostHelpers = (hbs: typeof Handlebars, data: ThemeRenderData): void => {
+const buildKageThemeHelpers = (data: ThemeRenderData): Record<string, HelperFn> => {
   const siteUrl = normalizeSiteUrl(data.site.url)
+  const helpers = Object.assign(
+    Object.create(null) as Record<string, HelperFn>,
+    BUILTIN_HELPERS,
+    makeContentForHelpers()
+  )
 
-  hbs.registerHelper("ghost_head", () => new hbs.SafeString(data.ghostHeadHtml))
-  hbs.registerHelper("ghost_foot", () => new hbs.SafeString(data.ghostFootHtml))
+  helpers.ghost_head = () => new SafeString(data.ghostHeadHtml)
+  helpers.ghost_foot = () => new SafeString(data.ghostFootHtml)
 
-  hbs.registerHelper("navigation", (options: Handlebars.HelperOptions) => {
-    const hash = (options?.hash ?? {}) as Record<string, unknown>
+  helpers.navigation = (options: HelperOptions) => {
+    const hash = options?.hash ?? {}
     const items = hash.type === "secondary" ? data.site.secondary_navigation : data.site.navigation
     const lis = items
       .map(
@@ -84,16 +99,16 @@ const registerGhostHelpers = (hbs: typeof Handlebars, data: ThemeRenderData): vo
           `<li class="nav-${escapeHtml(item.label.toLowerCase().replace(/[^a-z0-9]+/g, "-"))}"><a href="${escapeHtml(item.url)}">${escapeHtml(item.label)}</a></li>`
       )
       .join("")
-    return new hbs.SafeString(`<ul class="nav">${lis}</ul>`)
-  })
+    return new SafeString(`<ul class="nav">${lis}</ul>`)
+  }
 
-  hbs.registerHelper("content", function (this: Record<string, unknown>) {
+  helpers.content = function (this: Record<string, unknown>) {
     const html = typeof this?.html === "string" ? this.html : ""
-    return new hbs.SafeString(html)
-  })
+    return new SafeString(html)
+  }
 
-  hbs.registerHelper("excerpt", function (this: Record<string, unknown>, options: Handlebars.HelperOptions) {
-    const hash = (options?.hash ?? {}) as Record<string, unknown>
+  helpers.excerpt = function (this: Record<string, unknown>, options: HelperOptions) {
+    const hash = options?.hash ?? {}
     const raw =
       typeof this?.custom_excerpt === "string" && this.custom_excerpt.trim()
         ? this.custom_excerpt.trim()
@@ -108,16 +123,19 @@ const registerGhostHelpers = (hbs: typeof Handlebars, data: ThemeRenderData): vo
       const words = raw.split(/\s+/)
       return words.length > limit ? `${words.slice(0, limit).join(" ")}…` : raw
     }
-    if (typeof hash.characters === "number" || (typeof hash.characters === "string" && /^\d+$/.test(hash.characters))) {
+    if (
+      typeof hash.characters === "number" ||
+      (typeof hash.characters === "string" && /^\d+$/.test(hash.characters))
+    ) {
       const limit = Number(hash.characters)
       return raw.length > limit ? `${raw.slice(0, limit)}…` : raw
     }
     return raw
-  })
+  }
 
-  hbs.registerHelper("date", function (this: Record<string, unknown>, ...args: unknown[]) {
-    const options = args[args.length - 1] as Handlebars.HelperOptions
-    const hash = (options?.hash ?? {}) as Record<string, unknown>
+  helpers.date = function (this: Record<string, unknown>, ...args: unknown[]) {
+    const options = args[args.length - 1] as HelperOptions
+    const hash = options?.hash ?? {}
     const explicitDate = args.length > 1 ? args[0] : undefined
     const rawDate =
       explicitDate ??
@@ -131,10 +149,10 @@ const registerGhostHelpers = (hbs: typeof Handlebars, data: ThemeRenderData): vo
     }
     const fmt = typeof hash.format === "string" ? hash.format : "DD MMM YYYY"
     return d.format(fmt)
-  })
+  }
 
-  hbs.registerHelper("tags", function (this: Record<string, unknown>, options: Handlebars.HelperOptions) {
-    const hash = (options?.hash ?? {}) as Record<string, unknown>
+  helpers.tags = function (this: Record<string, unknown>, options: HelperOptions) {
+    const hash = options?.hash ?? {}
     let list = Array.isArray(this?.tags) ? (this.tags as KageTagApi[]) : []
     const vis = typeof hash.visibility === "string" ? hash.visibility : "public"
     if (vis !== "all") list = list.filter((t) => t.visibility === vis)
@@ -150,11 +168,11 @@ const registerGhostHelpers = (hbs: typeof Handlebars, data: ThemeRenderData): vo
     const rendered = list
       .map((t) => (autolink ? `<a href="${escapeHtml(t.url)}">${escapeHtml(t.name)}</a>` : escapeHtml(t.name)))
       .join(sep)
-    return new hbs.SafeString(`${prefix}${rendered}${suffix}`)
-  })
+    return new SafeString(`${prefix}${rendered}${suffix}`)
+  }
 
-  hbs.registerHelper("authors", function (this: Record<string, unknown>, options: Handlebars.HelperOptions) {
-    const hash = (options?.hash ?? {}) as Record<string, unknown>
+  helpers.authors = function (this: Record<string, unknown>, options: HelperOptions) {
+    const hash = options?.hash ?? {}
     let list = Array.isArray(this?.authors) ? (this.authors as KageAuthorApi[]) : []
     if (hash.limit !== undefined) list = list.slice(0, Number(hash.limit))
     if (list.length === 0) return ""
@@ -165,39 +183,41 @@ const registerGhostHelpers = (hbs: typeof Handlebars, data: ThemeRenderData): vo
     const rendered = list
       .map((a) => (autolink ? `<a href="${escapeHtml(a.url)}">${escapeHtml(a.name)}</a>` : escapeHtml(a.name)))
       .join(sep)
-    return new hbs.SafeString(`${prefix}${rendered}${suffix}`)
-  })
+    return new SafeString(`${prefix}${rendered}${suffix}`)
+  }
 
-  hbs.registerHelper("img_url", (...args: unknown[]) => {
-    const options = args[args.length - 1] as Handlebars.HelperOptions
-    const hash = (options?.hash ?? {}) as Record<string, unknown>
+  helpers.img_url = (...args: unknown[]) => {
+    const options = args[args.length - 1] as HelperOptions
+    const hash = options?.hash ?? {}
     const raw = args.length > 1 ? args[0] : undefined
     if (typeof raw !== "string" || !raw) return ""
     if (hash.absolute && raw.startsWith("/")) return `${siteUrl}${raw}`
     return raw
-  })
+  }
 
-  hbs.registerHelper("url", function (this: Record<string, unknown>, options: Handlebars.HelperOptions) {
-    const hash = (options?.hash ?? {}) as Record<string, unknown>
+  helpers.url = function (this: Record<string, unknown>, options: HelperOptions) {
+    const hash = options?.hash ?? {}
     const raw = typeof this?.url === "string" ? this.url : "/"
     if (hash.absolute === true || hash.absolute === "true") {
       return raw.startsWith("http") ? raw : `${siteUrl}${raw.startsWith("/") ? raw : `/${raw}`}`
     }
     return raw.startsWith(siteUrl) ? raw.slice(siteUrl.length) || "/" : raw
-  })
+  }
 
-  hbs.registerHelper("body_class", () => {
+  helpers.body_class = () => {
     const classes: string[] = []
     if (data.contexts.includes("home")) classes.push("home-template")
     if (data.contexts.includes("post")) classes.push("post-template")
     if (data.contexts.includes("page")) classes.push("page-template")
     if (data.contexts.includes("tag") && data.tag) classes.push("tag-template", `tag-${data.tag.slug}`)
-    if (data.contexts.includes("author") && data.author) classes.push("author-template", `author-${data.author.slug}`)
+    if (data.contexts.includes("author") && data.author) {
+      classes.push("author-template", `author-${data.author.slug}`)
+    }
     if (data.contexts.includes("paged")) classes.push("paged")
     return classes.join(" ")
-  })
+  }
 
-  hbs.registerHelper("post_class", function (this: Record<string, unknown>) {
+  helpers.post_class = function (this: Record<string, unknown>) {
     const classes = ["post"]
     if (this?.featured) classes.push("featured")
     if (this?.type === "page") classes.push("page")
@@ -208,39 +228,40 @@ const registerGhostHelpers = (hbs: typeof Handlebars, data: ThemeRenderData): vo
       }
     }
     return classes.join(" ")
-  })
+  }
 
-  hbs.registerHelper("reading_time", function (this: Record<string, unknown>, options: Handlebars.HelperOptions) {
-    const hash = (options?.hash ?? {}) as Record<string, unknown>
+  helpers.reading_time = function (this: Record<string, unknown>, options: HelperOptions) {
+    const hash = options?.hash ?? {}
     const mins = typeof this?.reading_time === "number" ? this.reading_time : 1
     if (mins <= 1) {
       return typeof hash.minute === "string" ? hash.minute : "1 min read"
     }
     const tpl = typeof hash.minutes === "string" ? hash.minutes : "% min read"
     return tpl.replace("%", String(mins))
-  })
+  }
 
-  hbs.registerHelper("encode", (val: unknown) => encodeURIComponent(String(val ?? "")))
+  helpers.encode = (...args: unknown[]) => encodeURIComponent(String(args.length > 1 ? args[0] ?? "" : ""))
 
-  hbs.registerHelper("asset", (path: unknown) => {
+  helpers.asset = (...args: unknown[]) => {
+    const path = args.length > 1 ? args[0] : ""
     const clean = String(path ?? "").replace(/^\/+/, "")
     return `/assets/${clean}`
-  })
+  }
 
-  hbs.registerHelper("plural", (numVal: unknown, options: Handlebars.HelperOptions) => {
-    const hash = (options?.hash ?? {}) as Record<string, unknown>
+  helpers.plural = (numVal: unknown, options: HelperOptions) => {
+    const hash = options?.hash ?? {}
     const n = Number(numVal ?? 0)
     if (n === 0) return String(hash.empty ?? "0 items").replace("%", "0")
     if (n === 1) return String(hash.singular ?? "1 item").replace("%", "1")
     return String(hash.plural ?? "% items").replace("%", String(n))
-  })
+  }
 
-  hbs.registerHelper("t", (key: unknown) => String(key ?? ""))
+  helpers.t = (...args: unknown[]) => String(args.length > 1 ? args[0] ?? "" : "")
 
-  hbs.registerHelper("concat", (...args: unknown[]) => args.slice(0, -1).map((a) => String(a ?? "")).join(""))
+  helpers.concat = (...args: unknown[]) => args.slice(0, -1).map((a) => String(a ?? "")).join("")
 
-  hbs.registerHelper("match", function (this: unknown, ...args: unknown[]) {
-    const options = args[args.length - 1] as Handlebars.HelperOptions
+  helpers.match = function (this: unknown, ...args: unknown[]) {
+    const options = args[args.length - 1] as HelperOptions
     const values = args.slice(0, -1)
     let matched = false
     if (values.length === 2) {
@@ -255,9 +276,9 @@ const registerGhostHelpers = (hbs: typeof Handlebars, data: ThemeRenderData): vo
       else if (op === "<=") matched = Number(left) <= Number(right)
     }
     return matched ? options.fn(this) : options.inverse(this)
-  })
+  }
 
-  hbs.registerHelper("pagination", () => {
+  helpers.pagination = () => {
     const p = data.pagination
     if (!p || p.pages <= 1) return ""
     const prevLink = p.prev
@@ -266,27 +287,27 @@ const registerGhostHelpers = (hbs: typeof Handlebars, data: ThemeRenderData): vo
     const nextLink = p.next
       ? `<a class="older-posts" href="/page/${p.next}/">Older Posts &rarr;</a>`
       : `<span></span>`
-    return new hbs.SafeString(
+    return new SafeString(
       `<nav class="pagination" role="navigation">${prevLink}<span class="page-number">Page ${p.page} of ${p.pages}</span>${nextLink}</nav>`
     )
-  })
+  }
 
-  hbs.registerHelper("foreach", function (this: unknown, items: unknown, options: Handlebars.HelperOptions) {
+  helpers.foreach = function (this: unknown, items: unknown, options: HelperOptions) {
     if (!Array.isArray(items) || items.length === 0) {
-      return options.inverse ? options.inverse(this) : ""
+      return options.inverse(this)
     }
-    const hash = (options?.hash ?? {}) as Record<string, unknown>
+    const hash = options?.hash ?? {}
     let list = [...items]
     const from = hash.from !== undefined ? Math.max(1, Number(hash.from)) : 1
     const to = hash.to !== undefined ? Number(hash.to) : list.length
     list = list.slice(from - 1, to)
     if (hash.limit !== undefined) list = list.slice(0, Number(hash.limit))
-    if (list.length === 0) return options.inverse ? options.inverse(this) : ""
+    if (list.length === 0) return options.inverse(this)
 
     const columns = hash.columns !== undefined ? Number(hash.columns) : 0
     let out = ""
     for (let i = 0; i < list.length; i++) {
-      const frame = hbs.createFrame(options.data)
+      const frame = createFrame(options.data)
       frame.index = i
       frame.number = i + 1
       frame.first = i === 0
@@ -297,22 +318,22 @@ const registerGhostHelpers = (hbs: typeof Handlebars, data: ThemeRenderData): vo
         frame.rowStart = i % columns === 0
         frame.rowEnd = (i + 1) % columns === 0 || i === list.length - 1
       }
-      out += options.fn(list[i], { data: frame })
+      out += options.fn(list[i], { data: frame, blockParams: [list[i], i] })
     }
     return out
-  })
+  }
 
-  hbs.registerHelper("is", function (this: unknown, contextSpec: unknown, options: Handlebars.HelperOptions) {
+  helpers.is = function (this: unknown, contextSpec: unknown, options: HelperOptions) {
     const wanted = String(contextSpec ?? "")
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean)
     const matched = wanted.some((c) => data.contexts.includes(c))
     return matched ? options.fn(this) : options.inverse(this)
-  })
+  }
 
-  hbs.registerHelper("has", function (this: Record<string, unknown>, options: Handlebars.HelperOptions) {
-    const hash = (options?.hash ?? {}) as Record<string, unknown>
+  helpers.has = function (this: Record<string, unknown>, options: HelperOptions) {
+    const hash = options?.hash ?? {}
     let matched = true
     if (typeof hash.tag === "string") {
       const wanted = hash.tag.split(",").map((s) => s.trim().toLowerCase())
@@ -345,10 +366,10 @@ const registerGhostHelpers = (hbs: typeof Handlebars, data: ThemeRenderData): vo
       matched = matched && props.every((p) => Boolean(this?.[p]))
     }
     return matched ? options.fn(this) : options.inverse(this)
-  })
+  }
 
-  hbs.registerHelper("get", function (this: unknown, resource: unknown, options: Handlebars.HelperOptions) {
-    const hash = (options?.hash ?? {}) as Record<string, unknown>
+  helpers.get = function (this: unknown, resource: unknown, options: HelperOptions) {
+    const hash = options?.hash ?? {}
     const kind = String(resource ?? "posts")
     const limit = hash.limit === "all" ? Number.MAX_SAFE_INTEGER : Number(hash.limit ?? 15)
     const filter = typeof hash.filter === "string" ? hash.filter : undefined
@@ -376,24 +397,29 @@ const registerGhostHelpers = (hbs: typeof Handlebars, data: ThemeRenderData): vo
       const sliced = (data.allAuthors ?? []).slice(0, limit)
       return options.fn({ authors: sliced })
     }
-    return options.inverse ? options.inverse(this) : ""
-  })
+    return options.inverse(this)
+  }
+
+  return helpers
 }
 
-/** Renders a Ghost Handlebars template from a theme's file map with full layout inheritance and helpers. */
+/**
+ * Renders a Ghost-compatible Handlebars template from a theme's file map
+ * with full layout inheritance, partials, and helpers using zero `eval` / `new Function`.
+ */
 export const renderThemeTemplate = (
   themeFiles: Readonly<Record<string, string>>,
   templateName: string,
   data: ThemeRenderData
 ): string => {
-  const hbs = Handlebars.create()
-  registerGhostHelpers(hbs, data)
+  const helpers = buildKageThemeHelpers(data)
+  const partials = Object.create(null) as Record<string, AST.Program>
 
   for (const [filePath, src] of Object.entries(themeFiles)) {
     const norm = filePath.replace(/^\.?\//, "")
     if (norm.startsWith("partials/") && norm.endsWith(".hbs")) {
       const partialName = norm.slice("partials/".length, -".hbs".length)
-      hbs.registerPartial(partialName, src)
+      partials[partialName] = parseTemplateSource(src, norm).ast
     }
   }
 
@@ -405,11 +431,9 @@ export const renderThemeTemplate = (
     throw new Error(`Theme template "${templateName}" not found`)
   }
 
-  const layoutMatch = LAYOUT_RE.exec(rawTemplate)
-  const layoutName = layoutMatch ? layoutMatch[1] : null
-  const bodySource = rawTemplate.replace(LAYOUT_RE, "")
+  const env = { helpers, partials }
 
-  const rootContext: Record<string, unknown> = {
+  const baseContext: Record<string, unknown> = {
     meta_title: data.metaTitle,
     meta_description: data.metaDescription ?? data.site.description,
     post: data.post,
@@ -425,11 +449,22 @@ export const renderThemeTemplate = (
     member: null
   }
 
-  const bodyHtml = hbs.compile(bodySource)(rootContext, { data: compileData })
-  if (!layoutName) return bodyHtml
+  let curParsed = parseTemplateSource(rawTemplate, templateName)
+  let curName = templateName
+  let curContext: Record<string, unknown> = baseContext
+  let html = ""
 
-  const layoutSource = lookup(`${layoutName}.hbs`) ?? lookup(layoutName)
-  if (!layoutSource) return bodyHtml
-
-  return hbs.compile(layoutSource)({ ...rootContext, body: bodyHtml }, { data: compileData })
+  for (let depth = 0; ; depth++) {
+    html = runTemplateSync(env, curParsed.ast, curContext, { ...compileData }, curName)
+    if (!curParsed.layout) return html
+    if (depth >= MAX_LAYOUT_DEPTH) {
+      throw new Error(`Layout nesting too deep at "${curName}"`)
+    }
+    const layoutName = curParsed.layout
+    const layoutSource = lookup(`${layoutName}.hbs`) ?? lookup(layoutName)
+    if (!layoutSource) return html
+    curName = layoutName
+    curParsed = parseTemplateSource(layoutSource, layoutName)
+    curContext = { ...baseContext, body: new SafeString(html) }
+  }
 }
