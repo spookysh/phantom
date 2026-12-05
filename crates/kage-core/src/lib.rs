@@ -1,8 +1,8 @@
 //! Pure, zero-I/O Rust content & domain engine for Spooky (`spooky.sh`).
 //!
 //! Shared identically across:
-//! - WebAssembly (`spooky-wasm`, `wasm32-unknown-unknown` + `+simd128`)
-//! - Apple & Android Native (`spooky-ffi`, C ABI + Swift 6 package)
+//! - WebAssembly (`kage-wasm`, `wasm32-unknown-unknown` + `+simd128`)
+//! - Apple & Android Native (`kage-ffi`, C ABI + Swift 6 package)
 //! - Native Rust (`x86_64` / `aarch64`)
 
 pub use spooky_html as html;

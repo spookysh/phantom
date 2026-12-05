@@ -35,6 +35,7 @@ struct LinkDef {
 }
 
 #[derive(Clone, Debug)]
+#[allow(clippy::enum_variant_names)]
 enum Block {
     Heading { level: u8, text: String },
     Paragraph(String),
@@ -97,13 +98,12 @@ impl MdEnv {
         if !self.footnote_defs.contains_key(label) {
             return None;
         }
-        if let Some(&id) = self.used_footnote_map.get(label) {
-            if let FootnoteEntry::Ref { count, .. } = &mut self.used_footnotes[id] {
+        if let Some(&id) = self.used_footnote_map.get(label)
+            && let FootnoteEntry::Ref { count, .. } = &mut self.used_footnotes[id] {
                 let sub = *count;
                 *count += 1;
                 return Some((id, sub));
             }
-        }
         let id = self.used_footnotes.len();
         self.used_footnote_map.insert(label.to_string(), id);
         self.used_footnotes.push(FootnoteEntry::Ref {
@@ -190,12 +190,11 @@ fn append_footnote_backrefs(body: &mut String, fn_num: usize, count: usize) {
         }
         backrefs.push_str("\" class=\"footnote-backref\">\u{21A9}\u{FE0E}</a>");
     }
-    if let Some(pos) = body.rfind("</p>\n") {
-        if pos + 5 == body.len() {
+    if let Some(pos) = body.rfind("</p>\n")
+        && pos + 5 == body.len() {
             body.insert_str(pos, &backrefs);
             return;
         }
-    }
     body.push_str("<p>");
     body.push_str(backrefs.trim_start());
     body.push_str("</p>\n");
@@ -489,11 +488,10 @@ fn detect_html_block(s: &str, can_interrupt_p: bool) -> Option<(HtmlBlockKind, &
         (b"<style", "</style>"),
         (b"<textarea", "</textarea>"),
     ] {
-        if let Some(after) = lower.strip_prefix(prefix) {
-            if after.is_empty() || matches!(after[0], b' ' | b'\t' | b'>') {
+        if let Some(after) = lower.strip_prefix(prefix)
+            && (after.is_empty() || matches!(after[0], b' ' | b'\t' | b'>')) {
                 return Some((HtmlBlockKind::Type1ScriptPreStyle, end_tag));
             }
-        }
     }
 
     let after_off = if rb.len() >= 2 && rb[1] == b'/' { 2 } else { 1 };
@@ -1015,11 +1013,10 @@ fn parse_blocks(lines: &[Line<'_>], depth: usize, env: &mut MdEnv) -> Vec<Block>
                     HtmlBlockKind::Type2Comment
                     | HtmlBlockKind::Type3Processing
                     | HtmlBlockKind::Type4Decl
-                    | HtmlBlockKind::Type5Cdata => {
-                        if ls.contains(end_marker) {
+                    | HtmlBlockKind::Type5Cdata
+                        if ls.contains(end_marker) => {
                             closed = true;
                         }
-                    }
                     _ => {}
                 }
                 i += 1;
@@ -1182,8 +1179,8 @@ fn parse_blocks(lines: &[Line<'_>], depth: usize, env: &mut MdEnv) -> Vec<Block>
         }
 
         // 9. GFM Table
-        if i + 1 < n && s.contains('|') {
-            if let Some(aligns) = parse_table_delim_row(lines[i + 1].raw) {
+        if i + 1 < n && s.contains('|')
+            && let Some(aligns) = parse_table_delim_row(lines[i + 1].raw) {
                 let headers = split_table_row(s);
                 if headers.len() == aligns.len() {
                     i += 2;
@@ -1209,7 +1206,6 @@ fn parse_blocks(lines: &[Line<'_>], depth: usize, env: &mut MdEnv) -> Vec<Block>
                     continue;
                 }
             }
-        }
 
         // 10. Paragraph / Setext Heading / Link Reference Definitions
         let mut para_lines: Vec<&str> = Vec::new();
@@ -1228,13 +1224,11 @@ fn parse_blocks(lines: &[Line<'_>], depth: usize, env: &mut MdEnv) -> Vec<Block>
                 break;
             }
             // GFM table can interrupt paragraph
-            if i + 1 < n && ls.contains('|') {
-                if let Some(aligns) = parse_table_delim_row(lines[i + 1].raw) {
-                    if split_table_row(ls).len() == aligns.len() {
+            if i + 1 < n && ls.contains('|')
+                && let Some(aligns) = parse_table_delim_row(lines[i + 1].raw)
+                    && split_table_row(ls).len() == aligns.len() {
                         break;
                     }
-                }
-            }
             if can_interrupt_paragraph(ls) {
                 break;
             }
@@ -1340,12 +1334,11 @@ fn parse_link_ref_def(lines: &[&str]) -> Option<(usize, String, LinkDef)> {
         }
     } else if consumed == 1 && lines.len() > 1 {
         let next_trim = lines[1].trim();
-        if let Some((t, rem)) = parse_link_title(next_trim) {
-            if rem.trim().is_empty() {
+        if let Some((t, rem)) = parse_link_title(next_trim)
+            && rem.trim().is_empty() {
                 title = Some(t);
                 consumed = 2;
             }
-        }
     }
     rest_start = 0;
     let _ = rest_start;
@@ -1907,11 +1900,11 @@ fn is_linkify_tld(tld: &str) -> bool {
     for (k, &ch) in b.iter().enumerate() {
         lbuf[k] = ch.to_ascii_lowercase();
     }
-    match &lbuf[..b.len()] {
+    matches!(
+        &lbuf[..b.len()],
         b"biz" | b"com" | b"edu" | b"gov" | b"net" | b"org" | b"pro" | b"web" | b"xxx"
-        | b"aero" | b"asia" | b"coop" | b"info" | b"museum" | b"name" | b"shop" => true,
-        _ => false,
-    }
+            | b"aero" | b"asia" | b"coop" | b"info" | b"museum" | b"name" | b"shop"
+    )
 }
 
 #[inline]
@@ -1953,13 +1946,12 @@ fn try_parse_fuzzy_email(text: &str, at_pos: usize, min_start: usize) -> Option<
         if b.is_ascii_alphanumeric() || b == b'-' {
             i += 1;
         } else if b == b'.' && i > at_pos + 1 && bytes.get(i - 1) != Some(&b'.') {
-            if let Some(&nb) = bytes.get(i + 1) {
-                if nb.is_ascii_alphanumeric() {
+            if let Some(&nb) = bytes.get(i + 1)
+                && nb.is_ascii_alphanumeric() {
                     last_dot = Some(i);
                     i += 1;
                     continue;
                 }
-            }
             break;
         } else {
             break;
@@ -2125,8 +2117,8 @@ fn linkify_and_escape(text: &str, out: &mut String) {
                     }
                 }
             }
-        } else if b == b'@' {
-            if let Some((estart, eend)) = try_parse_fuzzy_email(text, scan, last) {
+        } else if b == b'@'
+            && let Some((estart, eend)) = try_parse_fuzzy_email(text, scan, last) {
                 if estart > last {
                     escape_html_text(&text[last..estart], out);
                 }
@@ -2144,7 +2136,6 @@ fn linkify_and_escape(text: &str, out: &mut String) {
                 }
                 break;
             }
-        }
 
         scan += 1;
         if let Some(rel) = simd::find_linkify_trigger(&bytes[scan..]) {
@@ -2200,8 +2191,8 @@ fn tokenize_inline<'a>(src: &'a str, depth: usize, env: &mut MdEnv) -> Vec<Inlin
         match b {
             b'\n' => {
                 // If text_buf is empty, check if last token is a borrowed text ending in spaces.
-                if text_buf.is_empty() {
-                    if let Some(InlineTok::Text(Cow::Borrowed(prev))) = toks.last_mut() {
+                if text_buf.is_empty()
+                    && let Some(InlineTok::Text(Cow::Borrowed(prev))) = toks.last_mut() {
                         let pb = prev.as_bytes();
                         let mut trimmed = pb.len();
                         let mut sp = 0usize;
@@ -2226,7 +2217,6 @@ fn tokenize_inline<'a>(src: &'a str, depth: usize, env: &mut MdEnv) -> Vec<Inlin
                             continue;
                         }
                     }
-                }
                 let mut trimmed = text_buf.len();
                 let tb = text_buf.as_bytes();
                 let mut sp = 0usize;
@@ -2368,8 +2358,8 @@ fn tokenize_inline<'a>(src: &'a str, depth: usize, env: &mut MdEnv) -> Vec<Inlin
                 }
             }
             b'^' => {
-                if i + 1 < n && bytes[i + 1] == b'[' {
-                    if let Some(end_b) = find_link_label_end(src, i + 1) {
+                if i + 1 < n && bytes[i + 1] == b'['
+                    && let Some(end_b) = find_link_label_end(src, i + 1) {
                         flush_text(&mut text_buf, &mut toks);
                         let inner = src[i + 2..end_b].to_string();
                         let id = env.record_inline_footnote(inner);
@@ -2377,7 +2367,6 @@ fn tokenize_inline<'a>(src: &'a str, depth: usize, env: &mut MdEnv) -> Vec<Inlin
                         i = end_b + 1;
                         continue;
                     }
-                }
                 if let Some((content, end)) = parse_sub_sup_span(src, i, b'^') {
                     flush_text(&mut text_buf, &mut toks);
                     toks.push(InlineTok::OpenTag("sup"));
@@ -2463,16 +2452,14 @@ fn tokenize_inline<'a>(src: &'a str, depth: usize, env: &mut MdEnv) -> Vec<Inlin
                 }
             }
             b'[' => {
-                if i + 1 < n && bytes[i + 1] == b'^' {
-                    if let Some((label, end)) = parse_footnote_ref_inline(src, i) {
-                        if let Some((id, sub_id)) = env.record_footnote_ref(label) {
+                if i + 1 < n && bytes[i + 1] == b'^'
+                    && let Some((label, end)) = parse_footnote_ref_inline(src, i)
+                        && let Some((id, sub_id)) = env.record_footnote_ref(label) {
                             flush_text(&mut text_buf, &mut toks);
                             toks.push(InlineTok::FootnoteRef { id, sub_id });
                             i = end;
                             continue;
                         }
-                    }
-                }
                 if let Some((label_raw, url, title, end)) = parse_link_or_image(src, i, env) {
                     flush_text(&mut text_buf, &mut toks);
                     toks.push(InlineTok::LinkOpen { href: url, title });
@@ -2570,16 +2557,16 @@ fn parse_autolink_or_inline_html(src: &str, start: usize) -> Option<(AutoOrHtml,
         }
     }
     // HTML comment / processing / decl / CDATA / tag
-    if rem.starts_with("<!--") {
-        if let Some(end) = rem[4..].find("-->") {
+    if let Some(after) = rem.strip_prefix("<!--") {
+        if let Some(end) = after.find("-->") {
             return Some((AutoOrHtml::RawHtml(rem[..4 + end + 3].to_string()), start + 4 + end + 3));
         }
-    } else if rem.starts_with("<?") {
-        if let Some(end) = rem[2..].find("?>") {
+    } else if let Some(after) = rem.strip_prefix("<?") {
+        if let Some(end) = after.find("?>") {
             return Some((AutoOrHtml::RawHtml(rem[..2 + end + 2].to_string()), start + 2 + end + 2));
         }
-    } else if rem.starts_with("<![CDATA[") {
-        if let Some(end) = rem[9..].find("]]>") {
+    } else if let Some(after) = rem.strip_prefix("<![CDATA[") {
+        if let Some(end) = after.find("]]>") {
             return Some((AutoOrHtml::RawHtml(rem[..9 + end + 3].to_string()), start + 9 + end + 3));
         }
     } else if bytes[1] == b'/' || bytes[1].is_ascii_alphabetic() {
@@ -2754,16 +2741,16 @@ fn parse_link_or_image(
         ));
     }
     // 2. Full / collapsed reference link `[text][ref]` or `[text][]`
-    if after.starts_with('[') {
-        if let Some(ref_end) = find_link_label_end(src, close_bracket + 1) {
+    if after.starts_with('[')
+        && let Some(ref_end) = find_link_label_end(src, close_bracket + 1) {
             let ref_label = &src[close_bracket + 2..ref_end];
             let lookup = if ref_label.is_empty() {
                 normalize_link_label(label_raw)
             } else {
                 normalize_link_label(ref_label)
             };
-            if let Some(def) = env.link_defs.get(&lookup) {
-                if is_valid_md_url(&def.url) {
+            if let Some(def) = env.link_defs.get(&lookup)
+                && is_valid_md_url(&def.url) {
                     return Some((
                         label_raw.to_string(),
                         def.url.clone(),
@@ -2771,13 +2758,11 @@ fn parse_link_or_image(
                         ref_end + 1,
                     ));
                 }
-            }
         }
-    }
     // 3. Shortcut reference link `[text]`
     let lookup = normalize_link_label(label_raw);
-    if let Some(def) = env.link_defs.get(&lookup) {
-        if is_valid_md_url(&def.url) {
+    if let Some(def) = env.link_defs.get(&lookup)
+        && is_valid_md_url(&def.url) {
             return Some((
                 label_raw.to_string(),
                 def.url.clone(),
@@ -2785,7 +2770,6 @@ fn parse_link_or_image(
                 close_bracket + 1,
             ));
         }
-    }
     None
 }
 
@@ -2834,7 +2818,7 @@ impl<'a> InlineTok<'a> {
     }
 }
 
-fn process_delimiters<'a>(toks: &mut Vec<InlineTok<'a>>, delims: &mut Vec<Delim>) {
+fn process_delimiters<'a>(toks: &mut Vec<InlineTok<'a>>, delims: &mut [Delim]) {
     if delims.is_empty() {
         return;
     }
@@ -2861,8 +2845,8 @@ fn process_delimiters<'a>(toks: &mut Vec<InlineTok<'a>>, delims: &mut Vec<Delim>
             }
             if !is_pair2
                 && (d.can_close || delims[i].can_open)
-                && (d.len + delims[i].len) % 3 == 0
-                && (d.len % 3 != 0 || delims[i].len % 3 != 0)
+                && (d.len + delims[i].len).is_multiple_of(3)
+                && (!d.len.is_multiple_of(3) || !delims[i].len.is_multiple_of(3))
             {
                 continue;
             }
@@ -2881,8 +2865,8 @@ fn process_delimiters<'a>(toks: &mut Vec<InlineTok<'a>>, delims: &mut Vec<Delim>
             delims[i].len -= use_len;
             opens[delims[open_idx].tok_idx].insert(0, tag);
             closes[delims[i].tok_idx].push(tag);
-            for k in (open_idx + 1)..i {
-                delims[k].active = false;
+            for d in &mut delims[(open_idx + 1)..i] {
+                d.active = false;
             }
             if delims[open_idx].len < min_len {
                 delims[open_idx].active = false;
@@ -2909,8 +2893,8 @@ fn process_delimiters<'a>(toks: &mut Vec<InlineTok<'a>>, delims: &mut Vec<Delim>
             toks.push(InlineTok::CloseTag(c_tag));
         }
         if let Some(rem) = delim_remaining[idx] {
-            if rem > 0 {
-                if let InlineTok::Text(ref s) = tok {
+            if rem > 0
+                && let InlineTok::Text(ref s) = tok {
                     let slice = s.as_ref();
                     if rem <= slice.len() {
                         match s {
@@ -2922,7 +2906,6 @@ fn process_delimiters<'a>(toks: &mut Vec<InlineTok<'a>>, delims: &mut Vec<Delim>
                         toks.push(InlineTok::Text(Cow::Owned(core::iter::repeat_n(ch, rem).collect())));
                     }
                 }
-            }
         } else {
             toks.push(tok);
         }

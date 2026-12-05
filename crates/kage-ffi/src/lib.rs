@@ -1,4 +1,4 @@
-//! Panic-safe, memory-safe C ABI facade over `spooky-core` for Apple native targets
+//! Panic-safe, memory-safe C ABI facade over `kage-core` for Apple native targets
 //! (iOS / iPadOS / macOS via `SpookyCore.xcframework` & Swift 6).
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -101,8 +101,11 @@ where
 }
 
 /// Releases buffers owned by a `SpookyResult`. Safe to call on empty/already-zeroed results.
+///
+/// # Safety
+/// Every non-null pointer/length pair in `res` must have been returned by this library and not yet freed.
 #[unsafe(no_mangle)]
-pub extern "C" fn spooky_result_free(res: SpookyResult) {
+pub unsafe extern "C" fn spooky_result_free(res: SpookyResult) {
     // SAFETY: Each pointer/len pair was allocated by `into_raw_utf8` (or is null/0).
     unsafe {
         free_raw_utf8(res.data_ptr, res.data_len);
@@ -117,8 +120,11 @@ pub extern "C" fn spooky_core_version() -> SpookyResult {
 }
 
 /// Parses Ghost 6.80 Lexical JSON into canonical `SpookyDocument` wire JSON.
+///
+/// # Safety
+/// `ptr` must be valid for `len` bytes when `len > 0`.
 #[unsafe(no_mangle)]
-pub extern "C" fn spooky_parse_lexical(ptr: *const u8, len: usize) -> SpookyResult {
+pub unsafe extern "C" fn spooky_parse_lexical(ptr: *const u8, len: usize) -> SpookyResult {
     run_ffi(|| {
         let lexical = unsafe { read_utf8_arg(ptr, len, "lexical_json")? };
         lifecycle::parse_lexical_document(lexical).map(|doc| doc.to_json())
@@ -126,8 +132,11 @@ pub extern "C" fn spooky_parse_lexical(ptr: *const u8, len: usize) -> SpookyResu
 }
 
 /// Serializes canonical `SpookyDocument` wire JSON back into Ghost 6.80 Lexical JSON.
+///
+/// # Safety
+/// `ptr` must be valid for `len` bytes when `len > 0`.
 #[unsafe(no_mangle)]
-pub extern "C" fn spooky_serialize_lexical(ptr: *const u8, len: usize) -> SpookyResult {
+pub unsafe extern "C" fn spooky_serialize_lexical(ptr: *const u8, len: usize) -> SpookyResult {
     run_ffi(|| {
         let doc_json = unsafe { read_utf8_arg(ptr, len, "doc_json")? };
         let doc = SpookyDocument::from_json(doc_json)?;
@@ -136,8 +145,11 @@ pub extern "C" fn spooky_serialize_lexical(ptr: *const u8, len: usize) -> Spooky
 }
 
 /// Projects Ghost 6.80 Lexical JSON into `{ markdown, preservedCards }` JSON.
+///
+/// # Safety
+/// `ptr` must be valid for `len` bytes when `len > 0`.
 #[unsafe(no_mangle)]
-pub extern "C" fn spooky_lexical_to_markdown(ptr: *const u8, len: usize) -> SpookyResult {
+pub unsafe extern "C" fn spooky_lexical_to_markdown(ptr: *const u8, len: usize) -> SpookyResult {
     run_ffi(|| {
         let lexical = unsafe { read_utf8_arg(ptr, len, "lexical_json")? };
         let doc = lifecycle::parse_lexical_document(lexical)?;
@@ -146,8 +158,11 @@ pub extern "C" fn spooky_lexical_to_markdown(ptr: *const u8, len: usize) -> Spoo
 }
 
 /// Converts Markdown + preserved cards JSON back into Ghost 6.80 Lexical JSON.
+///
+/// # Safety
+/// Pointer arguments must be valid for their respective lengths when non-zero.
 #[unsafe(no_mangle)]
-pub extern "C" fn spooky_markdown_to_lexical(
+pub unsafe extern "C" fn spooky_markdown_to_lexical(
     md_ptr: *const u8,
     md_len: usize,
     cards_ptr: *const u8,
@@ -163,8 +178,11 @@ pub extern "C" fn spooky_markdown_to_lexical(
 }
 
 /// Single-pass post content bundle (`PostBundleInput` JSON -> `RenderedPostBundle` JSON).
+///
+/// # Safety
+/// `input_ptr` must be valid for `input_len` bytes when `input_len > 0`.
 #[unsafe(no_mangle)]
-pub extern "C" fn spooky_render_post_bundle(input_ptr: *const u8, input_len: usize) -> SpookyResult {
+pub unsafe extern "C" fn spooky_render_post_bundle(input_ptr: *const u8, input_len: usize) -> SpookyResult {
     run_ffi(|| {
         let input_json = unsafe { read_utf8_arg(input_ptr, input_len, "input_json")? };
         let input = lifecycle::PostBundleInput::from_json(input_json)?;
@@ -174,8 +192,11 @@ pub extern "C" fn spooky_render_post_bundle(input_ptr: *const u8, input_len: usi
 }
 
 /// Renders Ghost 6.80 Lexical JSON to `{ html, errors }` JSON.
+///
+/// # Safety
+/// Pointer arguments must be valid for their respective lengths when non-zero.
 #[unsafe(no_mangle)]
-pub extern "C" fn spooky_render_lexical_html(
+pub unsafe extern "C" fn spooky_render_lexical_html(
     lexical_ptr: *const u8,
     lexical_len: usize,
     site_url_ptr: *const u8,
@@ -190,8 +211,11 @@ pub extern "C" fn spooky_render_lexical_html(
 }
 
 /// Extracts a deduplicated JSON string array of media URLs from a Ghost Lexical JSON document.
+///
+/// # Safety
+/// `ptr` must be valid for `len` bytes when `len > 0`.
 #[unsafe(no_mangle)]
-pub extern "C" fn spooky_extract_media_urls(ptr: *const u8, len: usize) -> SpookyResult {
+pub unsafe extern "C" fn spooky_extract_media_urls(ptr: *const u8, len: usize) -> SpookyResult {
     run_ffi(|| {
         let lexical = unsafe { read_utf8_arg(ptr, len, "lexical_json")? };
         let urls = lifecycle::extract_media_urls(lexical)?;
@@ -209,8 +233,11 @@ pub extern "C" fn spooky_extract_media_urls(ptr: *const u8, len: usize) -> Spook
 }
 
 /// Safely rewrites URL prefixes across all JSON string values in a Lexical document.
+///
+/// # Safety
+/// Pointer arguments must be valid for their respective lengths when non-zero.
 #[unsafe(no_mangle)]
-pub extern "C" fn spooky_rewrite_document_urls(
+pub unsafe extern "C" fn spooky_rewrite_document_urls(
     doc_ptr: *const u8,
     doc_len: usize,
     from_ptr: *const u8,
@@ -227,8 +254,11 @@ pub extern "C" fn spooky_rewrite_document_urls(
 }
 
 /// Performs deterministic block-level 3-way merge of Ghost Lexical JSON documents.
+///
+/// # Safety
+/// Pointer arguments must be valid for their respective lengths when non-zero.
 #[unsafe(no_mangle)]
-pub extern "C" fn spooky_merge_lexical_documents(
+pub unsafe extern "C" fn spooky_merge_lexical_documents(
     base_ptr: *const u8,
     base_len: usize,
     local_ptr: *const u8,
@@ -246,8 +276,11 @@ pub extern "C" fn spooky_merge_lexical_documents(
 
 /// Computes Ghost reading time in minutes (Latin + CJK aware) from HTML.
 /// Returns 0 on null/invalid input; never panics.
+///
+/// # Safety
+/// `html_ptr` must be valid for `html_len` bytes when `html_len > 0`.
 #[unsafe(no_mangle)]
-pub extern "C" fn spooky_reading_minutes(
+pub unsafe extern "C" fn spooky_reading_minutes(
     html_ptr: *const u8,
     html_len: usize,
     additional_images: u32,

@@ -360,16 +360,14 @@ pub fn is_serialized(data: &str, strict: bool) -> bool {
         if semi.is_none() && brace.is_none() {
             return false;
         }
-        if let Some(s) = semi {
-            if s < 3 {
+        if let Some(s) = semi
+            && s < 3 {
                 return false;
             }
-        }
-        if let Some(b) = brace {
-            if b < 4 {
+        if let Some(b) = brace
+            && b < 4 {
                 return false;
             }
-        }
     }
     match bytes[0] {
         b's' => {
@@ -523,8 +521,8 @@ fn json_ref_to_php_value(val: JsonRef<'_, '_>) -> PhpValue {
         return PhpValue::Array(entries);
     }
     if let Some(obj) = val.as_object() {
-        if val.get("__php_object__").and_then(|v| v.as_bool()) == Some(true) {
-            if let (Some(cn), Some(props)) = (
+        if val.get("__php_object__").and_then(|v| v.as_bool()) == Some(true)
+            && let (Some(cn), Some(props)) = (
                 val.get("class").and_then(|v| v.as_str()),
                 val.get("properties").and_then(|v| v.as_object()),
             ) {
@@ -537,9 +535,8 @@ fn json_ref_to_php_value(val: JsonRef<'_, '_>) -> PhpValue {
                     properties,
                 };
             }
-        }
-        if val.get("__php_custom_object__").and_then(|v| v.as_bool()) == Some(true) {
-            if let (Some(cn), Some(raw)) = (
+        if val.get("__php_custom_object__").and_then(|v| v.as_bool()) == Some(true)
+            && let (Some(cn), Some(raw)) = (
                 val.get("class").and_then(|v| v.as_str()),
                 val.get("raw").and_then(|v| v.as_str()),
             ) {
@@ -548,7 +545,6 @@ fn json_ref_to_php_value(val: JsonRef<'_, '_>) -> PhpValue {
                     raw_data: raw.as_bytes().to_vec(),
                 };
             }
-        }
 
         let mut entries = Vec::with_capacity(obj.len());
         for (k, v) in obj.iter() {
@@ -615,11 +611,10 @@ pub fn maybe_serialize_json(json: &str) -> Result<String, String> {
 
 /// WordPress `maybe_unserialize`: if `is_serialized(data, true)` parses into JSON, otherwise returns JSON string.
 pub fn maybe_unserialize_to_json(data: &str) -> Result<String, String> {
-    if is_serialized(data, true) {
-        if let Ok(json) = unserialize_to_json(data) {
+    if is_serialized(data, true)
+        && let Ok(json) = unserialize_to_json(data) {
             return Ok(json);
         }
-    }
     let mut out = String::with_capacity(data.len() + 2);
     push_json_str(&mut out, data);
     Ok(out)
@@ -691,15 +686,14 @@ pub fn rewrite_urls_in_serialized(data: &str, from: &str, to: &str) -> (String, 
     if from.is_empty() || from == to {
         return (data.to_string(), 0);
     }
-    if is_serialized(data, true) {
-        if let Ok(mut parsed) = unserialize(data.as_bytes()) {
+    if is_serialized(data, true)
+        && let Ok(mut parsed) = unserialize(data.as_bytes()) {
             let count = rewrite_php_value(&mut parsed, from.as_bytes(), to.as_bytes());
             if count == 0 {
                 return (data.to_string(), 0);
             }
             return (serialize_to_string(&parsed), count);
         }
-    }
     let (bytes, count) = replace_bytes(data.as_bytes(), from.as_bytes(), to.as_bytes());
     if count == 0 {
         (data.to_string(), 0)

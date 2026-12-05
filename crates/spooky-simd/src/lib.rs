@@ -1126,7 +1126,7 @@ pub fn find_ascii_ws_or_non_ascii(haystack: &[u8]) -> Option<usize> {
         let mut i = 0;
         while i < haystack.len() {
             let b = haystack[i];
-            if b >= 0x80 || b == b' ' || (b >= 0x09 && b <= 0x0d) {
+            if b >= 0x80 || b == b' ' || (0x09..=0x0d).contains(&b) {
                 return Some(i);
             }
             i += 1;
@@ -1196,7 +1196,7 @@ fn find_ascii_ws_or_non_ascii_simd(haystack: &[u8]) -> Option<usize> {
 
     while i < n {
         let b = haystack[i];
-        if b >= 0x80 || b == b' ' || (b >= 0x09 && b <= 0x0d) {
+        if b >= 0x80 || b == b' ' || (0x09..=0x0d).contains(&b) {
             return Some(i);
         }
         i += 1;
@@ -1210,7 +1210,7 @@ pub fn find_ascii_non_ws_or_non_ascii(haystack: &[u8]) -> Option<usize> {
         let mut i = 0;
         while i < haystack.len() {
             let b = haystack[i];
-            if b >= 0x80 || !(b == b' ' || (b >= 0x09 && b <= 0x0d)) {
+            if b >= 0x80 || !(b == b' ' || (0x09..=0x0d).contains(&b)) {
                 return Some(i);
             }
             i += 1;
@@ -1280,7 +1280,7 @@ fn find_ascii_non_ws_or_non_ascii_simd(haystack: &[u8]) -> Option<usize> {
 
     while i < n {
         let b = haystack[i];
-        if b >= 0x80 || !(b == b' ' || (b >= 0x09 && b <= 0x0d)) {
+        if b >= 0x80 || !(b == b' ' || (0x09..=0x0d).contains(&b)) {
             return Some(i);
         }
         i += 1;
@@ -1594,11 +1594,11 @@ pub fn scan_csv_chunk64(chunk: &[u8; 64]) -> CsvChunkMasks {
         let n2 = _mm_movemask_epi8(v2) as u32 as u64;
         let n3 = _mm_movemask_epi8(v3) as u32 as u64;
 
-        return CsvChunkMasks {
+        CsvChunkMasks {
             quotes: q0 | (q1 << 16) | (q2 << 32) | (q3 << 48),
             delims: d0 | (d1 << 16) | (d2 << 32) | (d3 << 48),
             non_ascii: n0 | (n1 << 16) | (n2 << 32) | (n3 << 48),
-        };
+        }
     }
 
     #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
@@ -2273,8 +2273,8 @@ mod tests {
         });
         run("scan_csv_chunk64 (16KiB)", buf.len(), 10_000, || {
             let mut acc = 0u64;
-            for chunk in black_box(&buf).chunks_exact(64) {
-                let m = scan_csv_chunk64(chunk.try_into().unwrap());
+            for chunk in black_box(&buf).as_chunks::<64>().0 {
+                let m = scan_csv_chunk64(chunk);
                 acc ^= m.quotes ^ m.delims ^ m.non_ascii;
             }
             acc as usize

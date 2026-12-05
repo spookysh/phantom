@@ -58,7 +58,7 @@ fn crc32_tables() -> &'static [[u32; 256]; 8] {
     static TABLES: OnceLock<[[u32; 256]; 8]> = OnceLock::new();
     TABLES.get_or_init(|| {
         let mut tables = [[0u32; 256]; 8];
-        for i in 0..256 {
+        for (i, slot) in tables[0].iter_mut().enumerate() {
             let mut c = i as u32;
             for _ in 0..8 {
                 c = if (c & 1) != 0 {
@@ -67,7 +67,7 @@ fn crc32_tables() -> &'static [[u32; 256]; 8] {
                     c >> 1
                 };
             }
-            tables[0][i] = c;
+            *slot = c;
         }
         for t in 1..8 {
             for i in 0..256 {
@@ -124,8 +124,8 @@ unsafe fn crc32_ieee_aarch64_update(previous_crc: u32, data: &[u8]) -> u32 {
 fn crc32_ieee_slicing8_update(previous_crc: u32, data: &[u8]) -> u32 {
     let tables = crc32_tables();
     let mut crc = !previous_crc;
-    let mut chunks = data.chunks_exact(8);
-    for chunk in &mut chunks {
+    let (chunks, rem) = data.as_chunks::<8>();
+    for chunk in chunks {
         let v0 = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
         let v1 = u32::from_le_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]);
         let c0 = crc ^ v0;
@@ -138,7 +138,7 @@ fn crc32_ieee_slicing8_update(previous_crc: u32, data: &[u8]) -> u32 {
             ^ tables[1][((v1 >> 16) & 0xff) as usize]
             ^ tables[0][((v1 >> 24) & 0xff) as usize];
     }
-    for &b in chunks.remainder() {
+    for &b in rem {
         crc = (crc >> 8) ^ tables[0][((crc as u8) ^ b) as usize];
     }
     !crc
@@ -517,6 +517,7 @@ fn parse_central_directory<'a>(
     Ok((entries, total_declared, total_name_bytes))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn inflate_bounded_into(
     decomp: &mut DecompressorOxide,
     src: &[u8],

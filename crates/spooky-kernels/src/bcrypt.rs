@@ -386,7 +386,7 @@ const BCRYPT_B64_ENC: &[u8; 64] =
 
 /// Encodes `src` using the OpenBSD bcrypt custom base64 alphabet (no `=` padding).
 fn encode_b64(src: &[u8]) -> String {
-    let mut out = String::with_capacity((src.len() * 4 + 2) / 3);
+    let mut out = String::with_capacity((src.len() * 4).div_ceil(3));
     let mut i = 0usize;
     while i < src.len() {
         let c0 = src[i];

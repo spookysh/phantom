@@ -161,13 +161,11 @@ fn match_block_comment<'a>(doc: &'a str, start: usize) -> Option<BlockToken<'a>>
         if i == ws2 {
             return None;
         }
-        if candidate != "{}" {
-            if let Some(parsed) = parse_json(candidate) {
-                if parsed.root().is_object() {
+        if candidate != "{}"
+            && let Some(parsed) = parse_json(candidate)
+                && parsed.root().is_object() {
                     attrs_json = candidate;
                 }
-            }
-        }
     }
 
     let is_void = if i < n && bytes[i] == b'/' {
@@ -454,9 +452,9 @@ fn serialize_block_ref(block: JsonRef<'_, '_>, out: &mut String) {
 
     let short_name = block_name.strip_prefix("core/").unwrap_or(block_name);
     let mut attrs_str = String::new();
-    if let Some(attrs) = block.get("attrs") {
-        if let Some(obj) = attrs.as_object() {
-            if !obj.is_empty() {
+    if let Some(attrs) = block.get("attrs")
+        && let Some(obj) = attrs.as_object()
+            && !obj.is_empty() {
                 let raw_json = attrs.to_json_string();
                 let escaped = raw_json
                     .replace("--", "\\u002d\\u002d")
@@ -466,8 +464,6 @@ fn serialize_block_ref(block: JsonRef<'_, '_>, out: &mut String) {
                 attrs_str.push_str(&escaped);
                 attrs_str.push(' ');
             }
-        }
-    }
 
     let inner_blocks = block.get("innerBlocks").and_then(|v| v.as_array());
     let inner_content = block.get("innerContent").and_then(|v| v.as_array());
@@ -542,8 +538,8 @@ fn strip_html_tags_fast(html: &str) -> String {
     while i < bytes.len() {
         if bytes[i] == b'<' {
             let rest = &html[i..];
-            if rest.starts_with("<!--") {
-                if let Some(end) = rest.find("-->") {
+            if rest.starts_with("<!--")
+                && let Some(end) = rest.find("-->") {
                     i += end + 3;
                     if !prev_space {
                         out.push(' ');
@@ -551,7 +547,6 @@ fn strip_html_tags_fast(html: &str) -> String {
                     }
                     continue;
                 }
-            }
             if let Some(gt) = find_byte(&bytes[i..], b'>') {
                 i += gt + 1;
                 if !prev_space {
@@ -607,12 +602,11 @@ fn slugify_heading(text: &str) -> String {
                 out.push(lc);
             }
             prev_dash = false;
-        } else if ch.is_whitespace() || ch == '-' || ch == '_' {
-            if !prev_dash {
+        } else if (ch.is_whitespace() || ch == '-' || ch == '_')
+            && !prev_dash {
                 out.push('-');
                 prev_dash = true;
             }
-        }
     }
     while out.ends_with('-') {
         out.pop();
@@ -698,13 +692,11 @@ fn parse_html_attrs(raw: &str) -> Vec<(String, Option<String>)> {
 
 fn find_existing_id(raw_attrs: &str) -> Option<String> {
     for (k, v) in parse_html_attrs(raw_attrs) {
-        if k == "id" {
-            if let Some(id) = v {
-                if !id.is_empty() {
+        if k == "id"
+            && let Some(id) = v
+                && !id.is_empty() {
                     return Some(id);
                 }
-            }
-        }
     }
     None
 }
@@ -883,8 +875,8 @@ pub fn enhance_links_and_images(html: &str, site_url: &str) -> String {
         let lt = i + rel;
 
         // Check `<a ` (external link decoration)
-        if lt + 2 < n && bytes[lt + 1].eq_ignore_ascii_case(&b'a') && bytes[lt + 2].is_ascii_whitespace() {
-            if let Some(gt_rel) = find_byte(&bytes[lt + 2..], b'>') {
+        if lt + 2 < n && bytes[lt + 1].eq_ignore_ascii_case(&b'a') && bytes[lt + 2].is_ascii_whitespace()
+            && let Some(gt_rel) = find_byte(&bytes[lt + 2..], b'>') {
                 let tag_end = lt + 2 + gt_rel + 1;
                 let raw_attrs = &html[lt + 2..tag_end - 1];
                 let mut attrs = parse_html_attrs(raw_attrs);
@@ -928,7 +920,6 @@ pub fn enhance_links_and_images(html: &str, site_url: &str) -> String {
                 i = tag_end;
                 continue;
             }
-        }
 
         // Check `<img ` (lazy loading + async decoding)
         if lt + 4 < n
@@ -936,8 +927,7 @@ pub fn enhance_links_and_images(html: &str, site_url: &str) -> String {
             && bytes[lt + 2].eq_ignore_ascii_case(&b'm')
             && bytes[lt + 3].eq_ignore_ascii_case(&b'g')
             && bytes[lt + 4].is_ascii_whitespace()
-        {
-            if let Some(gt_rel) = find_byte(&bytes[lt + 4..], b'>') {
+            && let Some(gt_rel) = find_byte(&bytes[lt + 4..], b'>') {
                 let tag_end = lt + 4 + gt_rel + 1;
                 let inside = &html[lt + 4..tag_end - 1];
                 let (raw_attrs, closing) = if let Some(stripped) = inside.strip_suffix('/') {
@@ -967,7 +957,6 @@ pub fn enhance_links_and_images(html: &str, site_url: &str) -> String {
                 i = tag_end;
                 continue;
             }
-        }
 
         i = lt + 1;
     }
@@ -1103,8 +1092,8 @@ pub fn wpautop(text: &str, br: bool) -> String {
                 break;
             }
         }
-        if let Some(tag) = matched_tag {
-            if let Some(gt_rel) = find_byte(&nb[lt + 1 + tag.len()..], b'>') {
+        if let Some(tag) = matched_tag
+            && let Some(gt_rel) = find_byte(&nb[lt + 1 + tag.len()..], b'>') {
                 let open_end = lt + 1 + tag.len() + gt_rel + 1;
                 // Find matching </tag>
                 let mut scan = open_end;
@@ -1138,7 +1127,6 @@ pub fn wpautop(text: &str, br: bool) -> String {
                     continue;
                 }
             }
-        }
         i = lt + 1;
     }
     pee.push_str(&norm[last..]);
@@ -1218,8 +1206,8 @@ pub fn wpautop(text: &str, br: bool) -> String {
             while num_end < ob.len() && ob[num_end].is_ascii_digit() {
                 num_end += 1;
             }
-            if num_end > num_start {
-                if let Ok(p_idx) = out[num_start..num_end].parse::<usize>() {
+            if num_end > num_start
+                && let Ok(p_idx) = out[num_start..num_end].parse::<usize>() {
                     let expected_suffix = format!("></wp-preserve-{p_idx}>");
                     if out[num_end..].starts_with(&expected_suffix) {
                         final_out.push_str(&out[olast..lt]);
@@ -1232,7 +1220,6 @@ pub fn wpautop(text: &str, br: bool) -> String {
                         continue;
                     }
                 }
-            }
         }
         oi = lt + 1;
     }

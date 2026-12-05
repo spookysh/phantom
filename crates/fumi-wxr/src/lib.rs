@@ -209,8 +209,8 @@ fn read_element_text(src: &str, pos: &mut usize, close_tag: &str) -> String {
             }
         }
 
-        if rest.starts_with("</") {
-            if let Some(gt_rel) = find_byte(&bytes[lt + 2..], b'>') {
+        if rest.starts_with("</")
+            && let Some(gt_rel) = find_byte(&bytes[lt + 2..], b'>') {
                 let name = src[lt + 2..lt + 2 + gt_rel].trim();
                 if name == close_tag {
                     if !has_cdata {
@@ -225,7 +225,6 @@ fn read_element_text(src: &str, pos: &mut usize, close_tag: &str) -> String {
                     return out;
                 }
             }
-        }
 
         // Literal `<` inside text or nested unknown tag — advance past `<`
         if has_cdata {
@@ -586,13 +585,12 @@ fn extract_seo(postmeta: &[(String, String)], seen_sources: &mut u8) -> WxrSeo {
                 }
             }
             "_yoast_wpseo_opengraph-image" | "_yoast_wpseo_twitter-image" => {
-                if seo.og_image.is_none() {
-                    if let Some(s) = non_empty(v) {
+                if seo.og_image.is_none()
+                    && let Some(s) = non_empty(v) {
                         seo.og_image = Some(s);
                         seo.source = "yoast";
                         *seen_sources |= 1;
                     }
-                }
             }
             "_yoast_wpseo_canonical" => {
                 if let Some(s) = non_empty(v) {
@@ -610,40 +608,36 @@ fn extract_seo(postmeta: &[(String, String)], seen_sources: &mut u8) -> WxrSeo {
             }
             // RankMath
             "rank_math_title" => {
-                if seo.seo_title.is_none() {
-                    if let Some(s) = non_empty(v) {
+                if seo.seo_title.is_none()
+                    && let Some(s) = non_empty(v) {
                         seo.seo_title = Some(s);
                         seo.source = "rankmath";
                         *seen_sources |= 2;
                     }
-                }
             }
             "rank_math_description" => {
-                if seo.seo_description.is_none() {
-                    if let Some(s) = non_empty(v) {
+                if seo.seo_description.is_none()
+                    && let Some(s) = non_empty(v) {
                         seo.seo_description = Some(s);
                         seo.source = "rankmath";
                         *seen_sources |= 2;
                     }
-                }
             }
             "rank_math_facebook_image" | "rank_math_twitter_image" => {
-                if seo.og_image.is_none() {
-                    if let Some(s) = non_empty(v) {
+                if seo.og_image.is_none()
+                    && let Some(s) = non_empty(v) {
                         seo.og_image = Some(s);
                         seo.source = "rankmath";
                         *seen_sources |= 2;
                     }
-                }
             }
             "rank_math_canonical_url" => {
-                if seo.canonical_url.is_none() {
-                    if let Some(s) = non_empty(v) {
+                if seo.canonical_url.is_none()
+                    && let Some(s) = non_empty(v) {
                         seo.canonical_url = Some(s);
                         seo.source = "rankmath";
                         *seen_sources |= 2;
                     }
-                }
             }
             "rank_math_robots" => {
                 if v.contains("noindex") {
@@ -654,48 +648,43 @@ fn extract_seo(postmeta: &[(String, String)], seen_sources: &mut u8) -> WxrSeo {
             }
             // AIOSEO
             "_aioseo_title" => {
-                if seo.seo_title.is_none() {
-                    if let Some(s) = non_empty(v) {
+                if seo.seo_title.is_none()
+                    && let Some(s) = non_empty(v) {
                         seo.seo_title = Some(s);
                         seo.source = "aioseo";
                         *seen_sources |= 4;
                     }
-                }
             }
             "_aioseo_description" => {
-                if seo.seo_description.is_none() {
-                    if let Some(s) = non_empty(v) {
+                if seo.seo_description.is_none()
+                    && let Some(s) = non_empty(v) {
                         seo.seo_description = Some(s);
                         seo.source = "aioseo";
                         *seen_sources |= 4;
                     }
-                }
             }
             "_aioseo_og_image_custom_url" | "_aioseo_og_image_url" => {
-                if seo.og_image.is_none() {
-                    if let Some(s) = non_empty(v) {
+                if seo.og_image.is_none()
+                    && let Some(s) = non_empty(v) {
                         seo.og_image = Some(s);
                         seo.source = "aioseo";
                         *seen_sources |= 4;
                     }
-                }
             }
             "_aioseo_canonical_url" => {
-                if seo.canonical_url.is_none() {
-                    if let Some(s) = non_empty(v) {
+                if seo.canonical_url.is_none()
+                    && let Some(s) = non_empty(v) {
                         seo.canonical_url = Some(s);
                         seo.source = "aioseo";
                         *seen_sources |= 4;
                     }
-                }
             }
-            "_aioseo_robots_noindex" => {
-                if v.trim() == "1" || v.trim().eq_ignore_ascii_case("true") {
+            "_aioseo_robots_noindex"
+                if (v.trim() == "1" || v.trim().eq_ignore_ascii_case("true")) => {
                     seo.noindex = true;
                     seo.source = "aioseo";
                     *seen_sources |= 4;
                 }
-            }
             _ => {}
         }
     }
@@ -713,11 +702,10 @@ fn extract_acf(postmeta: &[(String, String)]) -> BTreeMap<String, AcfExtractedVa
         meta_map.insert(k.as_str(), v.as_str());
     }
     for (k, v) in postmeta {
-        if let Some(field_name) = k.strip_prefix('_') {
-            if !field_name.is_empty() && v.starts_with("field_") && meta_map.contains_key(field_name) {
+        if let Some(field_name) = k.strip_prefix('_')
+            && !field_name.is_empty() && v.starts_with("field_") && meta_map.contains_key(field_name) {
                 acf_keys.push(field_name);
             }
-        }
     }
 
     if acf_keys.is_empty() {
@@ -733,16 +721,16 @@ fn extract_acf(postmeta: &[(String, String)]) -> BTreeMap<String, AcfExtractedVa
             continue;
         }
         let val = meta_map.get(key).copied().unwrap_or("");
-        if let Ok(count) = val.trim().parse::<usize>() {
-            if count > 0 && count <= 500 {
+        if let Ok(count) = val.trim().parse::<usize>()
+            && count > 0 && count <= 500 {
                 let prefix = format!("{key}_");
                 let mut rows: Vec<BTreeMap<String, String>> = vec![BTreeMap::new(); count];
                 let mut matched_sub = false;
 
                 for &cand in &acf_keys {
-                    if let Some(rest) = cand.strip_prefix(&prefix) {
-                        if let Some(us) = rest.find('_') {
-                            if let Ok(idx) = rest[..us].parse::<usize>() {
+                    if let Some(rest) = cand.strip_prefix(&prefix)
+                        && let Some(us) = rest.find('_')
+                            && let Ok(idx) = rest[..us].parse::<usize>() {
                                 let sub_name = &rest[us + 1..];
                                 if idx < count && !sub_name.is_empty() {
                                     let sub_val = meta_map.get(cand).copied().unwrap_or("");
@@ -751,8 +739,6 @@ fn extract_acf(postmeta: &[(String, String)]) -> BTreeMap<String, AcfExtractedVa
                                     matched_sub = true;
                                 }
                             }
-                        }
-                    }
                 }
 
                 if matched_sub {
@@ -760,7 +746,6 @@ fn extract_acf(postmeta: &[(String, String)]) -> BTreeMap<String, AcfExtractedVa
                     result.insert(String::from(key), AcfExtractedValue::Repeater(rows));
                 }
             }
-        }
     }
 
     // Remaining non-repeater ACF scalar fields
@@ -789,8 +774,7 @@ fn collect_inline_img_urls(html: &str, urls: &mut BTreeSet<String>) {
             && bytes[lt + 2].eq_ignore_ascii_case(&b'm')
             && bytes[lt + 3].eq_ignore_ascii_case(&b'g')
             && bytes[lt + 4].is_ascii_whitespace()
-        {
-            if let Some(gt_rel) = find_byte(&bytes[lt + 4..], b'>') {
+            && let Some(gt_rel) = find_byte(&bytes[lt + 4..], b'>') {
                 let attrs = &html[lt + 4..lt + 4 + gt_rel];
                 let src = parse_attr(attrs, "src");
                 let lower = src.to_ascii_lowercase();
@@ -800,7 +784,6 @@ fn collect_inline_img_urls(html: &str, urls: &mut BTreeSet<String>) {
                 i = lt + 4 + gt_rel + 1;
                 continue;
             }
-        }
         i = lt + 1;
     }
 }

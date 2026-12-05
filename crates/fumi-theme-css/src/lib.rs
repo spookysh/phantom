@@ -49,8 +49,8 @@ pub fn sanitize_css_slug(slug: &str) -> String {
 /// Resolves WordPress `var:preset|color|accent-1` into `var(--wp--preset--color--accent-1)`.
 pub fn resolve_wp_css_var(value: &str) -> String {
     let trimmed = value.trim();
-    if let Some(rest) = trimmed.strip_prefix("var:") {
-        if !rest.contains(' ') {
+    if let Some(rest) = trimmed.strip_prefix("var:")
+        && !rest.contains(' ') {
             let mut out = String::with_capacity(rest.len() + 12);
             out.push_str("var(--wp--");
             for (i, part) in rest.split('|').enumerate() {
@@ -62,7 +62,6 @@ pub fn resolve_wp_css_var(value: &str) -> String {
             out.push(')');
             return out;
         }
-    }
     if !trimmed.contains("var:") {
         return String::from(trimmed);
     }

@@ -471,8 +471,8 @@ fn parse_mini_html(raw: &str) -> Vec<MiniNode> {
                 .take_while(|b| b.is_ascii_alphanumeric() || *b == b'-')
                 .count();
             let close_tag = rest.trim_start()[..name_len].to_ascii_lowercase();
-            if let Some(idx) = stack.iter().rposition(|(t, _, _)| t == &close_tag) {
-                if idx > 0 {
+            if let Some(idx) = stack.iter().rposition(|(t, _, _)| t == &close_tag)
+                && idx > 0 {
                     while stack.len() > idx {
                         let (tag, attrs, children) = stack.pop().unwrap();
                         stack.last_mut().unwrap().2.push(MiniNode::Elem {
@@ -483,7 +483,6 @@ fn parse_mini_html(raw: &str) -> Vec<MiniNode> {
                         });
                     }
                 }
-            }
             continue;
         }
         let name_len = inner
@@ -1002,11 +1001,10 @@ pub fn render_image_card(node: JsonRef<'_, '_>, site_url: &str, out: &mut String
         match k {
             "src" => src = v.as_str().unwrap_or(""),
             "cardWidth" => {
-                if let Some(s) = v.as_str() {
-                    if !s.is_empty() {
+                if let Some(s) = v.as_str()
+                    && !s.is_empty() {
                         card_width = s;
                     }
-                }
             }
             "alt" => alt = v.as_str().unwrap_or(""),
             "title" => title = v.as_str().unwrap_or(""),
@@ -1408,18 +1406,16 @@ pub fn render_button_card(node: JsonRef<'_, '_>, out: &mut String) {
         match k {
             "buttonUrl" => url = v.as_str().unwrap_or(""),
             "alignment" => {
-                if let Some(s) = v.as_str() {
-                    if !s.is_empty() {
+                if let Some(s) = v.as_str()
+                    && !s.is_empty() {
                         alignment = s;
                     }
-                }
             }
             "buttonText" => {
-                if let Some(s) = v.as_str() {
-                    if !s.is_empty() {
+                if let Some(s) = v.as_str()
+                    && !s.is_empty() {
                         text = s;
                     }
-                }
             }
             "visibility" => visibility = Some(v),
             _ => {}
@@ -1453,11 +1449,10 @@ pub fn render_callout_card(node: JsonRef<'_, '_>, out: &mut String) {
     for (k, v) in obj.iter() {
         match k {
             "backgroundColor" => {
-                if let Some(s) = v.as_str() {
-                    if !s.is_empty() {
+                if let Some(s) = v.as_str()
+                    && !s.is_empty() {
                         raw_bg = s;
                     }
-                }
             }
             "calloutEmoji" => {
                 if !v.is_null() {
@@ -1510,14 +1505,12 @@ pub fn render_cta_card(node: JsonRef<'_, '_>, out: &mut String) {
     for (k, v) in obj.iter() {
         match k {
             "layout" => {
-                if let Some(s) = v.as_str() {
-                    if !s.is_empty() { layout = s; }
-                }
+                if let Some(s) = v.as_str()
+                    && !s.is_empty() { layout = s; }
             }
             "alignment" => {
-                if let Some(s) = v.as_str() {
-                    if !s.is_empty() { alignment = s; }
-                }
+                if let Some(s) = v.as_str()
+                    && !s.is_empty() { alignment = s; }
             }
             "textValue" => text_value = v.as_str().unwrap_or(""),
             "showButton" => {
@@ -1527,38 +1520,32 @@ pub fn render_cta_card(node: JsonRef<'_, '_>, out: &mut String) {
                 if !v.is_null() { show_dividers = v.as_bool().unwrap_or(true); }
             }
             "buttonText" => {
-                if let Some(s) = v.as_str() {
-                    if !s.is_empty() { button_text = s; }
-                }
+                if let Some(s) = v.as_str()
+                    && !s.is_empty() { button_text = s; }
             }
             "buttonUrl" => button_url = v.as_str().unwrap_or(""),
             "buttonColor" => {
-                if let Some(s) = v.as_str() {
-                    if !s.is_empty() { raw_btn_color = s; }
-                }
+                if let Some(s) = v.as_str()
+                    && !s.is_empty() { raw_btn_color = s; }
             }
             "buttonTextColor" => {
-                if let Some(s) = v.as_str() {
-                    if !s.is_empty() { raw_btn_text_color = s; }
-                }
+                if let Some(s) = v.as_str()
+                    && !s.is_empty() { raw_btn_text_color = s; }
             }
             "hasSponsorLabel" => {
                 if !v.is_null() { has_sponsor = v.as_bool().unwrap_or(true); }
             }
             "sponsorLabel" => {
-                if let Some(s) = v.as_str() {
-                    if !s.is_empty() { raw_sponsor = s; }
-                }
+                if let Some(s) = v.as_str()
+                    && !s.is_empty() { raw_sponsor = s; }
             }
             "backgroundColor" => {
-                if let Some(s) = v.as_str() {
-                    if !s.is_empty() { raw_bg = s; }
-                }
+                if let Some(s) = v.as_str()
+                    && !s.is_empty() { raw_bg = s; }
             }
             "linkColor" => {
-                if let Some(s) = v.as_str() {
-                    if !s.is_empty() { link_color = s; }
-                }
+                if let Some(s) = v.as_str()
+                    && !s.is_empty() { link_color = s; }
             }
             "imageUrl" => image_url = v.as_str().unwrap_or(""),
             "imageWidth" => {
@@ -1812,10 +1799,10 @@ fn render_header_v1(node: JsonRef<'_, '_>, out: &mut String) {
             "buttonUrl" => btn_url = v.as_str().unwrap_or(""),
             "buttonText" => btn_text = v.as_str().unwrap_or(""),
             "size" => {
-                if let Some(s) = v.as_str() { if !s.is_empty() { size = s; } }
+                if let Some(s) = v.as_str() && !s.is_empty() { size = s; }
             }
             "style" => {
-                if let Some(s) = v.as_str() { if !s.is_empty() { style = s; } }
+                if let Some(s) = v.as_str() && !s.is_empty() { style = s; }
             }
             "backgroundImageSrc" => bg_src = v.as_str().unwrap_or(""),
             "visibility" => visibility = Some(v),
@@ -1894,7 +1881,7 @@ fn render_header_v2(node: JsonRef<'_, '_>, site_url: &str, out: &mut String) {
 
     for (k, v) in obj.iter() {
         match k {
-            "alignment" => { if let Some(s) = v.as_str() { if !s.is_empty() { alignment = s; } } }
+            "alignment" => { if let Some(s) = v.as_str() && !s.is_empty() { alignment = s; } }
             "buttonText" => btn_text = v.as_str().unwrap_or(""),
             "buttonEnabled" => { if !v.is_null() { btn_enabled = v.as_bool().unwrap_or(false); } }
             "buttonUrl" => btn_url = v.as_str().unwrap_or(""),
@@ -1902,12 +1889,12 @@ fn render_header_v2(node: JsonRef<'_, '_>, site_url: &str, out: &mut String) {
             "subheader" => subheader = v.as_str().unwrap_or(""),
             "backgroundImageSrc" => bg_img = v.as_str().unwrap_or(""),
             "backgroundImageWidth" => bg_img_w = v.as_u64().filter(|&w| w > 0),
-            "backgroundSize" => { if let Some(s) = v.as_str() { if !s.is_empty() { bg_size = s; } } }
-            "backgroundColor" => { if let Some(s) = v.as_str() { if !s.is_empty() { raw_bg_color = s; } } }
-            "buttonColor" => { if let Some(s) = v.as_str() { if !s.is_empty() { raw_btn_color = s; } } }
-            "layout" => { if let Some(s) = v.as_str() { if !s.is_empty() { layout = s; } } }
-            "textColor" => { if let Some(s) = v.as_str() { if !s.is_empty() { raw_text_color = s; } } }
-            "buttonTextColor" => { if let Some(s) = v.as_str() { if !s.is_empty() { raw_btn_text_color = s; } } }
+            "backgroundSize" => { if let Some(s) = v.as_str() && !s.is_empty() { bg_size = s; } }
+            "backgroundColor" => { if let Some(s) = v.as_str() && !s.is_empty() { raw_bg_color = s; } }
+            "buttonColor" => { if let Some(s) = v.as_str() && !s.is_empty() { raw_btn_color = s; } }
+            "layout" => { if let Some(s) = v.as_str() && !s.is_empty() { layout = s; } }
+            "textColor" => { if let Some(s) = v.as_str() && !s.is_empty() { raw_text_color = s; } }
+            "buttonTextColor" => { if let Some(s) = v.as_str() && !s.is_empty() { raw_btn_text_color = s; } }
             "swapped" => { if !v.is_null() { swapped = v.as_bool().unwrap_or(false); } }
             "visibility" => visibility = Some(v),
             _ => {}
@@ -2078,20 +2065,18 @@ pub fn render_product_card(node: JsonRef<'_, '_>, out: &mut String) {
             out.push_str("<img src=\"");
             escape_attr_decoded(img_src, out);
             out.push('"');
-            if let Some(w) = img_w {
-                if json_as_f64_or(Some(w), 0.0) != 0.0 {
+            if let Some(w) = img_w
+                && json_as_f64_or(Some(w), 0.0) != 0.0 {
                     out.push_str(" width=\"");
                     push_json_str_or_num(Some(w), "", out);
                     out.push('"');
                 }
-            }
-            if let Some(h) = img_h {
-                if json_as_f64_or(Some(h), 0.0) != 0.0 {
+            if let Some(h) = img_h
+                && json_as_f64_or(Some(h), 0.0) != 0.0 {
                     out.push_str(" height=\"");
                     push_json_str_or_num(Some(h), "", out);
                     out.push('"');
                 }
-            }
             out.push_str(" alt=\"");
             escape_html_attr(img_alt, out);
             out.push_str("\" class=\"kg-product-card-image\" loading=\"lazy\">");
@@ -2153,19 +2138,19 @@ pub fn render_signup_card(node: JsonRef<'_, '_>, out: &mut String) {
 
     for (k, v) in obj.iter() {
         match k {
-            "alignment" => { if let Some(s) = v.as_str() { if !s.is_empty() { alignment = s; } } }
-            "backgroundColor" => { if let Some(s) = v.as_str() { if !s.is_empty() { raw_bg_color = s; } } }
+            "alignment" => { if let Some(s) = v.as_str() && !s.is_empty() { alignment = s; } }
+            "backgroundColor" => { if let Some(s) = v.as_str() && !s.is_empty() { raw_bg_color = s; } }
             "backgroundImageSrc" => bg_img = v.as_str().unwrap_or(""),
-            "backgroundSize" => { if let Some(s) = v.as_str() { if !s.is_empty() { bg_size = s; } } }
-            "layout" => { if let Some(s) = v.as_str() { if !s.is_empty() { layout = s; } } }
-            "textColor" => { if let Some(s) = v.as_str() { if !s.is_empty() { text_color_prop = s; } } }
-            "buttonColor" => { if let Some(s) = v.as_str() { if !s.is_empty() { raw_btn_color = s; } } }
-            "buttonTextColor" => { if let Some(s) = v.as_str() { if !s.is_empty() { raw_btn_text_color = s; } } }
-            "buttonText" => { if let Some(s) = v.as_str() { if !s.is_empty() { btn_text = s; } } }
+            "backgroundSize" => { if let Some(s) = v.as_str() && !s.is_empty() { bg_size = s; } }
+            "layout" => { if let Some(s) = v.as_str() && !s.is_empty() { layout = s; } }
+            "textColor" => { if let Some(s) = v.as_str() && !s.is_empty() { text_color_prop = s; } }
+            "buttonColor" => { if let Some(s) = v.as_str() && !s.is_empty() { raw_btn_color = s; } }
+            "buttonTextColor" => { if let Some(s) = v.as_str() && !s.is_empty() { raw_btn_text_color = s; } }
+            "buttonText" => { if let Some(s) = v.as_str() && !s.is_empty() { btn_text = s; } }
             "disclaimer" => disclaimer = v.as_str().unwrap_or(""),
             "header" => header = v.as_str().unwrap_or(""),
             "subheader" => subheader = v.as_str().unwrap_or(""),
-            "successMessage" => { if let Some(s) = v.as_str() { if !s.is_empty() { success_msg = s; } } }
+            "successMessage" => { if let Some(s) = v.as_str() && !s.is_empty() { success_msg = s; } }
             "swapped" => { if !v.is_null() { swapped = v.as_bool().unwrap_or(false); } }
             "labels" => labels_opt = v.as_array(),
             _ => {}
@@ -2462,7 +2447,7 @@ pub fn render_video_card(node: JsonRef<'_, '_>, out: &mut String) {
     for (k, v) in obj.iter() {
         match k {
             "src" => src = v.as_str().unwrap_or(""),
-            "cardWidth" => { if let Some(s) = v.as_str() { if !s.is_empty() { card_width = s; } } }
+            "cardWidth" => { if let Some(s) = v.as_str() && !s.is_empty() { card_width = s; } }
             "caption" => caption = v.as_str().unwrap_or(""),
             "thumbnailSrc" => thumb_src = v.as_str().unwrap_or(""),
             "customThumbnailSrc" => custom_thumb = v.as_str().unwrap_or(""),

@@ -1,5 +1,6 @@
 import type { Layer } from "effect"
 import type { SqlClient } from "effect/sql"
+import { escapeHtml, escapeXml, nowIso, slugify as coreSlugify } from "@spookysh/core/utils"
 import type {
   AudiencePort,
   BlobStore,
@@ -305,32 +306,8 @@ export interface KageAuthorApi {
 
 export const KAGE_VERSION = "6.80.0"
 
-export const nowIso = (): string => new Date().toISOString()
+export { escapeHtml, escapeXml, nowIso }
 
-export const slugify = (input: string): string => {
-  const cleaned = input
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-  return cleaned || "untitled"
-}
-
-export const escapeHtml = (input: string): string =>
-  input
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;")
-
-export const escapeXml = (input: string): string =>
-  input
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;")
+export const slugify = (input: string): string => coreSlugify(input, { fallback: "untitled" })
 
 export const normalizeSiteUrl = (url: string): string => url.replace(/\/+$/, "")

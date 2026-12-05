@@ -515,12 +515,11 @@ pub fn html_to_plaintext(html: &str) -> String {
     while i < n {
         let b = bytes[i];
         if b == b'<' {
-            if i + 4 <= n && &bytes[i..i + 4] == b"<!--" {
-                if let Some(end) = find_comment_end(bytes, i + 4) {
+            if i + 4 <= n && &bytes[i..i + 4] == b"<!--"
+                && let Some(end) = find_comment_end(bytes, i + 4) {
                     i = end;
                     continue;
                 }
-            }
             if i + 1 < n && matches!(bytes[i + 1], b's' | b'S' | b'n' | b'N') {
                 let skip_tag: Option<&[u8]> = if match_open_tag_name(bytes, i, b"script").is_some()
                 {
@@ -532,15 +531,14 @@ pub fn html_to_plaintext(html: &str) -> String {
                 } else {
                     None
                 };
-                if let Some(tag) = skip_tag {
-                    if let Some(rel_gt) = memchr_byte(&bytes[i + 1..], b'>') {
+                if let Some(tag) = skip_tag
+                    && let Some(rel_gt) = memchr_byte(&bytes[i + 1..], b'>') {
                         let after_open = i + 1 + rel_gt + 1;
                         if let Some(end) = find_closing_tag(bytes, after_open, tag) {
                             i = end;
                             continue;
                         }
                     }
-                }
             }
 
             // Scan to `>` without crossing another `<` (so bare `<` before a later tag like `</p>` stays literal).
@@ -549,12 +547,11 @@ pub fn html_to_plaintext(html: &str) -> String {
                 if bytes[j] == b'>' {
                     let tag_inner = &bytes[i + 1..j];
                     let tag_end = j + 1;
-                    if tag_inner.starts_with(b"/") && is_block_close_tag(&tag_inner[1..]) {
-                        w.push_double_newline();
-                    } else if tag_inner.len() >= 2
-                        && (tag_inner[0] | 0x20) == b'b'
-                        && (tag_inner[1] | 0x20) == b'r'
-                        && is_br_tail(&tag_inner[2..])
+                    if (tag_inner.starts_with(b"/") && is_block_close_tag(&tag_inner[1..]))
+                        || (tag_inner.len() >= 2
+                            && (tag_inner[0] | 0x20) == b'b'
+                            && (tag_inner[1] | 0x20) == b'r'
+                            && is_br_tail(&tag_inner[2..]))
                     {
                         w.push_double_newline();
                     }
@@ -701,8 +698,8 @@ fn strip_dangerous_blocks(raw: &str) -> Cow<'_, str> {
                 b'e' if match_open_tag_name(bytes, i, b"embed").is_some() => Some(b"embed"),
                 _ => None,
             };
-            if let Some(t) = tag {
-                if let Some(rel_gt) = memchr_byte(&bytes[i + 1..], b'>') {
+            if let Some(t) = tag
+                && let Some(rel_gt) = memchr_byte(&bytes[i + 1..], b'>') {
                     let after_open = i + 1 + rel_gt + 1;
                     if let Some(end) = find_closing_tag(bytes, after_open, t) {
                         if out.is_empty() {
@@ -714,7 +711,6 @@ fn strip_dangerous_blocks(raw: &str) -> Cow<'_, str> {
                         continue;
                     }
                 }
-            }
         }
         i += 1;
     }
@@ -993,11 +989,11 @@ fn safe_slice_text(text: &str, max_chars: usize, char_len: usize) -> &str {
         return text;
     }
     let sliced = &text[..byte_end];
-    if let Some(amp) = sliced.rfind('&') {
-        if memchr_byte(&sliced.as_bytes()[amp..], b';').is_none() {
+    if let Some(amp) = sliced.rfind('&')
+        && memchr_byte(&sliced.as_bytes()[amp..], b';').is_none() {
             let rest = &text[byte_end..];
-            if let Some(semi) = memchr_byte(rest.as_bytes(), b';') {
-                if semi <= 10 {
+            if let Some(semi) = memchr_byte(rest.as_bytes(), b';')
+                && semi <= 10 {
                     let ok = sliced[amp + 1..]
                         .bytes()
                         .chain(rest[..semi].bytes())
@@ -1006,9 +1002,7 @@ fn safe_slice_text(text: &str, max_chars: usize, char_len: usize) -> &str {
                         return &sliced[..amp];
                     }
                 }
-            }
         }
-    }
     sliced
 }
 
@@ -1181,7 +1175,7 @@ pub fn downsize_html(html: &str, words: u32, characters: u32) -> String {
 
 #[inline]
 fn is_ascii_ws(b: u8) -> bool {
-    b == b' ' || (b >= 0x09 && b <= 0x0d)
+    b == b' ' || (0x09..=0x0d).contains(&b)
 }
 
 fn process_downsize_text(
@@ -1416,8 +1410,8 @@ pub fn plaintext_and_reading_minutes(html: &str, additional_images: u32) -> (Str
     while i < n {
         let b = bytes[i];
         if b == b'<' {
-            if i + 4 <= n && &bytes[i..i + 4] == b"<!--" {
-                if let Some(end) = find_comment_end(bytes, i + 4) {
+            if i + 4 <= n && &bytes[i..i + 4] == b"<!--"
+                && let Some(end) = find_comment_end(bytes, i + 4) {
                     // Preserve exact `reading_minutes` semantics if a comment contained `<img` or text after `>`
                     let mut p = i;
                     while p < end {
@@ -1441,7 +1435,6 @@ pub fn plaintext_and_reading_minutes(html: &str, additional_images: u32) -> (Str
                     i = end;
                     continue;
                 }
-            }
             if i + 1 < n && matches!(bytes[i + 1], b's' | b'S' | b'n' | b'N') {
                 let skip_tag: Option<&[u8]> = if match_open_tag_name(bytes, i, b"script").is_some()
                 {
@@ -1453,8 +1446,8 @@ pub fn plaintext_and_reading_minutes(html: &str, additional_images: u32) -> (Str
                 } else {
                     None
                 };
-                if let Some(tag) = skip_tag {
-                    if let Some(rel_gt) = memchr_byte(&bytes[i + 1..], b'>') {
+                if let Some(tag) = skip_tag
+                    && let Some(rel_gt) = memchr_byte(&bytes[i + 1..], b'>') {
                         let after_open = i + 1 + rel_gt + 1;
                         if let Some(end) = find_closing_tag(bytes, after_open, tag) {
                             in_word = false;
@@ -1481,7 +1474,6 @@ pub fn plaintext_and_reading_minutes(html: &str, additional_images: u32) -> (Str
                             continue;
                         }
                     }
-                }
             }
 
             if let Some(rel) = simd::find_byte2(&bytes[i + 1..], b'>', b'<') {
@@ -1493,12 +1485,11 @@ pub fn plaintext_and_reading_minutes(html: &str, additional_images: u32) -> (Str
                         image_count = image_count.saturating_add(1);
                     }
                     in_word = false;
-                    if tag_inner.starts_with(b"/") && is_block_close_tag(&tag_inner[1..]) {
-                        w.push_double_newline();
-                    } else if tag_inner.len() >= 2
-                        && (tag_inner[0] | 0x20) == b'b'
-                        && (tag_inner[1] | 0x20) == b'r'
-                        && is_br_tail(&tag_inner[2..])
+                    if (tag_inner.starts_with(b"/") && is_block_close_tag(&tag_inner[1..]))
+                        || (tag_inner.len() >= 2
+                            && (tag_inner[0] | 0x20) == b'b'
+                            && (tag_inner[1] | 0x20) == b'r'
+                            && is_br_tail(&tag_inner[2..]))
                     {
                         w.push_double_newline();
                     }
@@ -2177,14 +2168,10 @@ fn find_closing_comment_directive(html: &str, from: usize, name: &str) -> Option
     let mut depth = 1usize;
 
     while i < n {
-        let Some(rel) = memchr_byte(&bytes[i..], b'<') else {
-            return None;
-        };
+        let rel = memchr_byte(&bytes[i..], b'<')?;
         i += rel;
         if i + 4 <= n && &bytes[i..i + 4] == b"<!--" {
-            let Some(end) = find_comment_end(bytes, i + 4) else {
-                return None;
-            };
+            let end = find_comment_end(bytes, i + 4)?;
             let inner = html[i + 4..end - 3].trim();
             let ib = inner.as_bytes();
             if ib.len() > 8 && eq_ignore_ascii_case(&ib[..8], b"/spooky:") {
@@ -2209,15 +2196,14 @@ fn find_closing_comment_directive(html: &str, from: usize, name: &str) -> Option
             i = end;
             continue;
         }
-        if let Some(skip_tag) = match_raw_skip_tag(bytes, i) {
-            if let Some(gt) = find_tag_close_gt(bytes, i + 1 + skip_tag.len()) {
+        if let Some(skip_tag) = match_raw_skip_tag(bytes, i)
+            && let Some(gt) = find_tag_close_gt(bytes, i + 1 + skip_tag.len()) {
                 if let Some((_, close_end)) = find_closing_tag_ws(bytes, gt + 1, skip_tag) {
                     i = close_end;
                     continue;
                 }
                 return None;
             }
-        }
         i += 1;
     }
     None
@@ -2232,9 +2218,7 @@ fn find_closing_spooky_element(bytes: &[u8], from: usize, full_tag_lower: &[u8])
     let mut depth = 1usize;
 
     while i < n {
-        let Some(rel) = memchr_byte(&bytes[i..], b'<') else {
-            return None;
-        };
+        let rel = memchr_byte(&bytes[i..], b'<')?;
         i += rel;
         if i + 4 <= n && &bytes[i..i + 4] == b"<!--" {
             if let Some(end) = find_comment_end(bytes, i + 4) {
@@ -2243,15 +2227,14 @@ fn find_closing_spooky_element(bytes: &[u8], from: usize, full_tag_lower: &[u8])
             }
             return None;
         }
-        if let Some(skip_tag) = match_raw_skip_tag(bytes, i) {
-            if let Some(gt) = find_tag_close_gt(bytes, i + 1 + skip_tag.len()) {
+        if let Some(skip_tag) = match_raw_skip_tag(bytes, i)
+            && let Some(gt) = find_tag_close_gt(bytes, i + 1 + skip_tag.len()) {
                 if let Some((_, close_end)) = find_closing_tag_ws(bytes, gt + 1, skip_tag) {
                     i = close_end;
                     continue;
                 }
                 return None;
             }
-        }
         // Check closing </spooky-<name>>
         if i + tlen + 3 <= n
             && bytes[i + 1] == b'/'
@@ -2274,8 +2257,7 @@ fn find_closing_spooky_element(bytes: &[u8], from: usize, full_tag_lower: &[u8])
         if i + 1 + tlen < n
             && eq_ignore_ascii_case(&bytes[i + 1..i + 1 + tlen], full_tag_lower)
             && !is_element_suffix_byte(bytes[i + 1 + tlen])
-        {
-            if let Some(gt) = find_tag_close_gt(bytes, i + 1 + tlen) {
+            && let Some(gt) = find_tag_close_gt(bytes, i + 1 + tlen) {
                 let mut before_gt = gt;
                 while before_gt > i + 1 + tlen && bytes[before_gt - 1].is_ascii_whitespace() {
                     before_gt -= 1;
@@ -2287,7 +2269,6 @@ fn find_closing_spooky_element(bytes: &[u8], from: usize, full_tag_lower: &[u8])
                 i = gt + 1;
                 continue;
             }
-        }
         i += 1;
     }
     None
@@ -2409,8 +2390,8 @@ pub fn scan_spooky_directives(html: &str) -> String {
         }
 
         // 2. Skip raw-text / code elements (<pre>, <code>, <script>, <style>, <textarea>)
-        if let Some(skip_tag) = match_raw_skip_tag(bytes, i) {
-            if let Some(gt) = find_tag_close_gt(bytes, i + 1 + skip_tag.len()) {
+        if let Some(skip_tag) = match_raw_skip_tag(bytes, i)
+            && let Some(gt) = find_tag_close_gt(bytes, i + 1 + skip_tag.len()) {
                 let mut before_gt = gt;
                 while before_gt > i + 1 + skip_tag.len() && bytes[before_gt - 1].is_ascii_whitespace() {
                     before_gt -= 1;
@@ -2425,7 +2406,6 @@ pub fn scan_spooky_directives(html: &str) -> String {
                 }
                 break;
             }
-        }
 
         // 3. Custom-element alias: <spooky-<name> ...>
         if i + 8 < n && eq_ignore_ascii_case(&bytes[i..i + 8], b"<spooky-") {
@@ -2439,8 +2419,7 @@ pub fn scan_spooky_directives(html: &str) -> String {
                 && (bytes[name_end].is_ascii_whitespace()
                     || bytes[name_end] == b'/'
                     || bytes[name_end] == b'>')
-            {
-                if let Some(gt) = find_tag_close_gt(bytes, name_end) {
+                && let Some(gt) = find_tag_close_gt(bytes, name_end) {
                     let open_end = gt + 1;
                     let name_lower = html[name_start..name_end].to_ascii_lowercase();
                     let mut before_gt = gt;
@@ -2513,7 +2492,6 @@ pub fn scan_spooky_directives(html: &str) -> String {
                         continue;
                     }
                 }
-            }
         }
 
         i += 1;
@@ -2638,12 +2616,11 @@ pub fn extract_search_document(html: &str) -> String {
     while i < n {
         let b = bytes[i];
         if b == b'<' {
-            if i + 4 <= n && &bytes[i..i + 4] == b"<!--" {
-                if let Some(end) = find_comment_end(bytes, i + 4) {
+            if i + 4 <= n && &bytes[i..i + 4] == b"<!--"
+                && let Some(end) = find_comment_end(bytes, i + 4) {
                     i = end;
                     continue;
                 }
-            }
             if i + 1 < n && matches!(bytes[i + 1], b's' | b'S' | b'n' | b'N') {
                 let skip_tag: Option<&[u8]> = if match_open_tag_name(bytes, i, b"script").is_some()
                 {
@@ -2657,8 +2634,8 @@ pub fn extract_search_document(html: &str) -> String {
                 } else {
                     None
                 };
-                if let Some(tag) = skip_tag {
-                    if let Some(rel_gt) = memchr_byte(&bytes[i + 1..], b'>') {
+                if let Some(tag) = skip_tag
+                    && let Some(rel_gt) = memchr_byte(&bytes[i + 1..], b'>') {
                         let gt = i + 1 + rel_gt;
                         let is_self_closing = gt > i + 1 && bytes[gt - 1] == b'/';
                         if is_self_closing {
@@ -2672,7 +2649,6 @@ pub fn extract_search_document(html: &str) -> String {
                         i = n;
                         continue;
                     }
-                }
             }
 
             if let Some(rel) = simd::find_byte2(&bytes[i + 1..], b'>', b'<') {
@@ -2994,11 +2970,10 @@ fn decode_sandbox_entities<'a>(raw: &'a str) -> Cow<'a, str> {
                     if j < n && bytes[j] == b';' {
                         j += 1;
                     }
-                    if !overflow && cp > 0 && cp <= 0x10ffff {
-                        if let Some(ch) = char::from_u32(cp) {
+                    if !overflow && cp > 0 && cp <= 0x10ffff
+                        && let Some(ch) = char::from_u32(cp) {
                             out.push(ch);
                         }
-                    }
                     i = j;
                     continue;
                 }
@@ -3019,11 +2994,10 @@ fn decode_sandbox_entities<'a>(raw: &'a str) -> Cow<'a, str> {
                     if j < n && bytes[j] == b';' {
                         j += 1;
                     }
-                    if !overflow && cp > 0 && cp <= 0x10ffff {
-                        if let Some(ch) = char::from_u32(cp) {
+                    if !overflow && cp > 0 && cp <= 0x10ffff
+                        && let Some(ch) = char::from_u32(cp) {
                             out.push(ch);
                         }
-                    }
                     i = j;
                     continue;
                 }
@@ -3094,7 +3068,7 @@ fn is_dangerous_sandbox_url_slow(raw: &str) -> bool {
     let mut len = 0usize;
     for ch in decoded.chars() {
         let cp = ch as u32;
-        if cp <= 0x20 || (cp >= 0x7f && cp <= 0x9f) {
+        if cp <= 0x20 || (0x7f..=0x9f).contains(&cp) {
             continue;
         }
         if cp < 128 {
@@ -3835,11 +3809,10 @@ fn find_closing_tag_ci(raw: &str, from: usize, tag_lower: &str) -> Option<(usize
             && bytes[i + 2..i + 2 + tl.len()].eq_ignore_ascii_case(tl)
         {
             let after = i + 2 + tl.len();
-            if bytes[after] == b'>' || bytes[after].is_ascii_whitespace() {
-                if let Some(rel_gt) = simd::find_byte(&bytes[after..], b'>') {
+            if (bytes[after] == b'>' || bytes[after].is_ascii_whitespace())
+                && let Some(rel_gt) = simd::find_byte(&bytes[after..], b'>') {
                     return Some((i, after + rel_gt + 1));
                 }
-            }
         }
         i += 1;
     }
@@ -4001,8 +3974,8 @@ pub fn normalize_linkedom_html(raw: &str, out: &mut String) {
         }
 
         out.push('>');
-        if matches!(tag_lower, "script" | "style" | "textarea" | "title") && !self_close {
-            if let Some((body_end, close_end)) = find_closing_tag_ci(raw, gt + 1, tag_lower) {
+        if matches!(tag_lower, "script" | "style" | "textarea" | "title") && !self_close
+            && let Some((body_end, close_end)) = find_closing_tag_ci(raw, gt + 1, tag_lower) {
                 out.push_str(&raw[gt + 1..body_end]);
                 out.push_str("</");
                 out.push_str(tag_lower);
@@ -4010,7 +3983,6 @@ pub fn normalize_linkedom_html(raw: &str, out: &mut String) {
                 i = close_end;
                 continue;
             }
-        }
         i = gt + 1;
     }
 }

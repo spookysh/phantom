@@ -174,13 +174,11 @@ pub fn render_mobiledoc(raw: &str) -> String {
                             out.push('>');
                             if let Some(cap) =
                                 payload.and_then(|p| p.get("caption")).and_then(|v| v.as_str())
-                            {
-                                if !cap.is_empty() {
+                                && !cap.is_empty() {
                                     out.push_str("<figcaption>");
                                     out.push_str(cap);
                                     out.push_str("</figcaption>");
                                 }
-                            }
                             out.push_str("</figure>");
                         }
                     }
@@ -192,13 +190,11 @@ pub fn render_mobiledoc(raw: &str) -> String {
                             if let Some(lang) = payload
                                 .and_then(|p| p.get("language"))
                                 .and_then(|v| v.as_str())
-                            {
-                                if !lang.is_empty() {
+                                && !lang.is_empty() {
                                     out.push_str(" class=\"language-");
                                     escape_html_basic(lang, &mut out);
                                     out.push('"');
                                 }
-                            }
                             out.push('>');
                             escape_html_basic(code, &mut out);
                             out.push_str("</code></pre>");
@@ -257,30 +253,27 @@ fn render_mobiledoc_markers(
                 let tag_s = tag.as_str();
                 out.push('<');
                 out.push_str(tag_s);
-                if tag_s == "a" {
-                    if let Some(attrs) = m.get(1).and_then(|v| v.as_array()) {
+                if tag_s == "a"
+                    && let Some(attrs) = m.get(1).and_then(|v| v.as_array()) {
                         let mut k = 0;
                         while k + 1 < attrs.len() {
-                            if attrs.get(k).and_then(|v| v.as_str()) == Some("href") {
-                                if let Some(href) = attrs.get(k + 1).and_then(|v| v.as_str()) {
+                            if attrs.get(k).and_then(|v| v.as_str()) == Some("href")
+                                && let Some(href) = attrs.get(k + 1).and_then(|v| v.as_str()) {
                                     out.push_str(" href=\"");
                                     escape_html_basic(href, out);
                                     out.push('"');
                                 }
-                            }
                             k += 2;
                         }
                     }
-                }
                 out.push('>');
                 open_stack.push(tag);
             }
         }
-        if mtype == 0 {
-            if let Some(val) = arr.get(3).and_then(|v| v.as_str()) {
+        if mtype == 0
+            && let Some(val) = arr.get(3).and_then(|v| v.as_str()) {
                 escape_html_basic(val, out);
             }
-        }
         let close_count = arr.get(2).and_then(|v| v.as_u64()).unwrap_or(0);
         for _ in 0..close_count {
             if let Some(tag) = open_stack.pop() {
@@ -368,23 +361,19 @@ fn decode_lexical_entities(s: &str) -> Cow<'_, str> {
                         && body.len() >= 3
                         && body[2..].iter().all(|b| b.is_ascii_hexdigit())
                     {
-                        if let Ok(cp) = u32::from_str_radix(&s[i + 3..end], 16) {
-                            if cp <= 0x10ffff {
-                                if let Some(ch) = char::from_u32(cp) {
+                        if let Ok(cp) = u32::from_str_radix(&s[i + 3..end], 16)
+                            && cp <= 0x10ffff
+                                && let Some(ch) = char::from_u32(cp) {
                                     out.push(ch);
                                 }
-                            }
-                        }
                         i = end + 1;
                         continue;
                     } else if body[1..].iter().all(|b| b.is_ascii_digit()) {
-                        if let Ok(cp) = s[i + 2..end].parse::<u32>() {
-                            if cp <= 0x10ffff {
-                                if let Some(ch) = char::from_u32(cp) {
+                        if let Ok(cp) = s[i + 2..end].parse::<u32>()
+                            && cp <= 0x10ffff
+                                && let Some(ch) = char::from_u32(cp) {
                                     out.push(ch);
                                 }
-                            }
-                        }
                         i = end + 1;
                         continue;
                     }
@@ -440,22 +429,18 @@ fn try_decode_lexical_entity_at(s: &str, bytes: &[u8], i: usize, out: &mut Strin
             && body.len() >= 3
             && body[2..].iter().all(|b| b.is_ascii_hexdigit())
         {
-            if let Ok(cp) = u32::from_str_radix(&s[i + 3..end], 16) {
-                if cp <= 0x10ffff {
-                    if let Some(ch) = char::from_u32(cp) {
+            if let Ok(cp) = u32::from_str_radix(&s[i + 3..end], 16)
+                && cp <= 0x10ffff
+                    && let Some(ch) = char::from_u32(cp) {
                         out.push(ch);
                     }
-                }
-            }
             return Some(end + 1);
         } else if body[1..].iter().all(|b| b.is_ascii_digit()) {
-            if let Ok(cp) = s[i + 2..end].parse::<u32>() {
-                if cp <= 0x10ffff {
-                    if let Some(ch) = char::from_u32(cp) {
+            if let Ok(cp) = s[i + 2..end].parse::<u32>()
+                && cp <= 0x10ffff
+                    && let Some(ch) = char::from_u32(cp) {
                         out.push(ch);
                     }
-                }
-            }
             return Some(end + 1);
         }
     }
@@ -657,8 +642,8 @@ fn emit_inline_nodes_json(inner_html: &str, format: u32, out: &mut String, first
         let boundary = p < n && !is_word_b(bytes[p]);
 
         // Check `<br\s*/?>`
-        if eq_ci(name, b"br") && boundary {
-            if let Some(gt_rel) = simd::find_byte(&bytes[p..], b'>') {
+        if eq_ci(name, b"br") && boundary
+            && let Some(gt_rel) = simd::find_byte(&bytes[p..], b'>') {
                 let tail = &bytes[p..p + gt_rel];
                 let mut k = 0;
                 while k < tail.len() && tail[k].is_ascii_whitespace() {
@@ -684,7 +669,6 @@ fn emit_inline_nodes_json(inner_html: &str, format: u32, out: &mut String, first
                     continue;
                 }
             }
-        }
 
         // Check inline container tags: strong|b|em|i|code|s|del|u|a|br with closing tag
         let matched_tag: Option<&[u8]> = if boundary {
@@ -715,8 +699,8 @@ fn emit_inline_nodes_json(inner_html: &str, format: u32, out: &mut String, first
             None
         };
 
-        if let Some(tag) = matched_tag {
-            if let Some(gt_rel) = simd::find_byte(&bytes[p..], b'>') {
+        if let Some(tag) = matched_tag
+            && let Some(gt_rel) = simd::find_byte(&bytes[p..], b'>') {
                 let attrs = &inner_html[p..p + gt_rel];
                 let body_start = p + gt_rel + 1;
                 if let Some((body_end, close_end)) = find_close_tag_ci(bytes, body_start, tag) {
@@ -763,7 +747,6 @@ fn emit_inline_nodes_json(inner_html: &str, format: u32, out: &mut String, first
                     continue;
                 }
             }
-        }
         i = lt + 1;
     }
 
@@ -848,8 +831,8 @@ pub fn lexical_from_html(html: &str) -> String {
         let boundary = p < n && !is_word_b(bytes[p]);
 
         // `<hr\s*/?>`
-        if eq_ci(name, b"hr") && boundary {
-            if let Some(gt_rel) = simd::find_byte(&bytes[p..], b'>') {
+        if eq_ci(name, b"hr") && boundary
+            && let Some(gt_rel) = simd::find_byte(&bytes[p..], b'>') {
                 let tail = &bytes[p..p + gt_rel];
                 let mut k = 0;
                 while k < tail.len() && tail[k].is_ascii_whitespace() {
@@ -870,11 +853,10 @@ pub fn lexical_from_html(html: &str) -> String {
                     continue;
                 }
             }
-        }
 
         // `<img\b([^>]*)/?>`
-        if eq_ci(name, b"img") && boundary {
-            if let Some(gt_rel) = simd::find_byte(&bytes[p..], b'>') {
+        if eq_ci(name, b"img") && boundary
+            && let Some(gt_rel) = simd::find_byte(&bytes[p..], b'>') {
                 emit_between(trimmed, last, lt, &mut out, &mut first);
                 let attrs =
                     trimmed[p..p + gt_rel].strip_suffix('/').unwrap_or(&trimmed[p..p + gt_rel]);
@@ -891,7 +873,6 @@ pub fn lexical_from_html(html: &str) -> String {
                 i = last;
                 continue;
             }
-        }
 
         // Block container tags: h1-h6 | p | blockquote | ul | ol | pre | figure
         let block_tag: Option<&[u8]> = if boundary {
@@ -927,8 +908,8 @@ pub fn lexical_from_html(html: &str) -> String {
             None
         };
 
-        if let Some(tag) = block_tag {
-            if let Some(gt_rel) = simd::find_byte(&bytes[p..], b'>') {
+        if let Some(tag) = block_tag
+            && let Some(gt_rel) = simd::find_byte(&bytes[p..], b'>') {
                 let body_start = p + gt_rel + 1;
                 if let Some((body_end, close_end)) = find_close_tag_ci(bytes, body_start, tag) {
                     emit_between(trimmed, last, lt, &mut out, &mut first);
@@ -978,8 +959,7 @@ pub fn lexical_from_html(html: &str) -> String {
                                 if l + 3 <= bb.len()
                                     && eq_ci(&bb[l + 1..l + 3], b"li")
                                     && (l + 3 == bb.len() || !is_word_b(bb[l + 3]))
-                                {
-                                    if let Some(gr) = simd::find_byte(&bb[l + 3..], b'>') {
+                                    && let Some(gr) = simd::find_byte(&bb[l + 3..], b'>') {
                                         let bs = l + 3 + gr + 1;
                                         if let Some((be, ce)) = find_close_tag_ci(bb, bs, b"li") {
                                             items.push(&body[bs..be]);
@@ -987,7 +967,6 @@ pub fn lexical_from_html(html: &str) -> String {
                                             continue;
                                         }
                                     }
-                                }
                                 bi = l + 1;
                             }
                             if !items.is_empty() {
@@ -1055,7 +1034,6 @@ pub fn lexical_from_html(html: &str) -> String {
                     continue;
                 }
             }
-        }
 
         i = lt + 1;
     }
@@ -1091,14 +1069,12 @@ fn unwrap_single_p(body: &str) -> &str {
         && b[0] == b'<'
         && (b[1] == b'p' || b[1] == b'P')
         && (b[2] == b'>' || b[2].is_ascii_whitespace() || b[2] == b'/')
-    {
-        if let Some(gt) = simd::find_byte(&b[2..], b'>') {
+        && let Some(gt) = simd::find_byte(&b[2..], b'>') {
             let start = 2 + gt + 1;
             if b.len() >= start + 4 && eq_ci(&b[b.len() - 4..], b"</p>") {
                 return &body[start..b.len() - 4];
             }
         }
-    }
     body
 }
 
@@ -1114,8 +1090,7 @@ fn extract_pre_code(body: &str) -> (&str, &str) {
         if l + 5 <= n
             && eq_ci(&bytes[l + 1..l + 5], b"code")
             && (l + 5 == n || !is_word_b(bytes[l + 5]))
-        {
-            if let Some(gr) = simd::find_byte(&bytes[l + 5..], b'>') {
+            && let Some(gr) = simd::find_byte(&bytes[l + 5..], b'>') {
                 let attrs = &body[l + 5..l + 5 + gr];
                 let bs = l + 5 + gr + 1;
                 if let Some((be, _)) = find_close_tag_ci(bytes, bs, b"code") {
@@ -1123,7 +1098,6 @@ fn extract_pre_code(body: &str) -> (&str, &str) {
                     return (lang, &body[bs..be]);
                 }
             }
-        }
         i = l + 1;
     }
     ("", body)
@@ -1164,12 +1138,10 @@ fn find_first_tag_attrs<'a>(body: &'a str, tag_lower: &[u8]) -> Option<&'a str> 
         if l + 1 + t <= n
             && eq_ci(&b[l + 1..l + 1 + t], tag_lower)
             && (l + 1 + t == n || !is_word_b(b[l + 1 + t]))
-        {
-            if let Some(gr) = simd::find_byte(&b[l + 1 + t..], b'>') {
+            && let Some(gr) = simd::find_byte(&b[l + 1 + t..], b'>') {
                 let raw = &body[l + 1 + t..l + 1 + t + gr];
                 return Some(raw.strip_suffix('/').unwrap_or(raw));
             }
-        }
         i = l + 1;
     }
     None
@@ -1186,14 +1158,12 @@ fn find_first_tag_body<'a>(body: &'a str, tag_lower: &[u8]) -> Option<&'a str> {
         if l + 1 + t <= n
             && eq_ci(&b[l + 1..l + 1 + t], tag_lower)
             && (l + 1 + t == n || !is_word_b(b[l + 1 + t]))
-        {
-            if let Some(gr) = simd::find_byte(&b[l + 1 + t..], b'>') {
+            && let Some(gr) = simd::find_byte(&b[l + 1 + t..], b'>') {
                 let bs = l + 1 + t + gr + 1;
                 if let Some((be, _)) = find_close_tag_ci(b, bs, tag_lower) {
                     return Some(&body[bs..be]);
                 }
             }
-        }
         i = l + 1;
     }
     None
@@ -1580,9 +1550,9 @@ fn render_children_arr<'d, 'a>(
     out: &mut String,
 ) -> Option<()> {
     // Fast path for the super-common single unformatted text child (headings & plain paragraphs).
-    if children.len() == 1 {
-        if let Some(child) = children.first() {
-            if let Some(cobj) = child.as_object() {
+    if children.len() == 1
+        && let Some(child) = children.first()
+            && let Some(cobj) = child.as_object() {
                 let mut ntype: Option<&str> = None;
                 let mut text: Option<&str> = None;
                 let mut format: u32 = 0;
@@ -1594,16 +1564,13 @@ fn render_children_arr<'d, 'a>(
                         _ => {}
                     }
                 }
-                if let Some(nt) = ntype {
-                    if matches!(nt, "extended-text" | "text" | "tk" | "tab") && format == 0 {
+                if let Some(nt) = ntype
+                    && matches!(nt, "extended-text" | "text" | "tk" | "tab") && format == 0 {
                         let default_t = if nt == "tab" { "\t" } else { "" };
                         escape_html_text(text.unwrap_or(default_t), out);
                         return Some(());
                     }
-                }
             }
-        }
-    }
 
     let mut run = InlineRunBuf::new();
     for child in children {
@@ -1688,9 +1655,9 @@ fn render_list(
             if child.get("type").and_then(|v| v.as_str()) != Some("listitem") {
                 continue;
             }
-            if let Some(list_children) = child.get("children").and_then(|v| v.as_array()) {
-                if let Some(first) = list_children.first() {
-                    if first.get("type").and_then(|v| v.as_str()) == Some("list") {
+            if let Some(list_children) = child.get("children").and_then(|v| v.as_array())
+                && let Some(first) = list_children.first()
+                    && first.get("type").and_then(|v| v.as_str()) == Some("list") {
                         render_list(first, ctx, out)?;
                         if li_open {
                             out.push_str("</li>");
@@ -1698,8 +1665,6 @@ fn render_list(
                         }
                         continue;
                     }
-                }
-            }
             if li_open {
                 out.push_str("</li>");
             }
@@ -1760,9 +1725,9 @@ fn render_top_level(
                 "h2"
             };
             // Ultra-fast single-child unformatted text heading path (95% of Ghost headings!):
-            if let Some(kids) = children_opt {
-                if kids.len() == 1 {
-                    if let Some(first) = kids.first().and_then(|c| c.as_object()) {
+            if let Some(kids) = children_opt
+                && kids.len() == 1
+                    && let Some(first) = kids.first().and_then(|c| c.as_object()) {
                         let mut ctype = "";
                         let mut ctext: Option<&str> = None;
                         let mut cfmt = 0u32;
@@ -1790,8 +1755,6 @@ fn render_top_level(
                             return Some(());
                         }
                     }
-                }
-            }
             let mut plain_buf = core::mem::take(&mut ctx.plain_buf);
             plain_buf.clear();
             let res = collect_text_content(node, &mut plain_buf, &mut ctx.last_error);

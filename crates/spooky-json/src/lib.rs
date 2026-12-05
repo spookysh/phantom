@@ -95,6 +95,11 @@ impl<'d, 'a> JsonArray<'d, 'a> {
     }
 
     #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.slice.is_empty()
+    }
+
+    #[inline]
     pub fn get(&self, idx: usize) -> Option<JsonRef<'d, 'a>> {
         self.slice.get(idx).map(|&val| JsonRef {
             doc: self.doc,
@@ -445,11 +450,10 @@ impl<'a> Parser<'a> {
 
     #[inline]
     fn skip_ws(&mut self) {
-        if let Some(&b) = self.bytes.get(self.pos) {
-            if b <= b' ' && matches!(b, b' ' | b'\t' | b'\n' | b'\r') {
+        if let Some(&b) = self.bytes.get(self.pos)
+            && b <= b' ' && matches!(b, b' ' | b'\t' | b'\n' | b'\r') {
                 self.pos = simd::skip_json_ws(self.bytes, self.pos);
             }
-        }
     }
 
     fn parse_value(&mut self) -> Option<JsonVal> {
@@ -557,10 +561,9 @@ impl<'a> Parser<'a> {
                             } else {
                                 return None;
                             }
-                        } else if let Some(ch) = char::from_u32(u1 as u32) {
-                            self.arena_str.push(ch);
                         } else {
-                            return None;
+                            let ch = char::from_u32(u1 as u32)?;
+                            self.arena_str.push(ch);
                         }
                     }
                     _ => return None,

@@ -1,7 +1,7 @@
 //! Canonical Typed Ghost 6.80 Document AST (`SpookyDocument`).
 //!
-//! Zero external dependencies: serializes and deserializes deterministically using `crate::json`
-//! so both Cloudflare Workers WASM (`spooky-wasm`) and Apple Native (`spooky-ffi` / Swift 6)
+//! Zero external dependencies: serializes and deserializes deterministically using `spooky_json`
+//! so both WebAssembly (`kage-wasm`) and Apple Native (`kage-ffi` / Swift 6)
 //! share an identical typed wire representation.
 
 use spooky_json::{parse_json, push_json_f64, push_json_str, push_json_u64, JsonRef};
@@ -101,6 +101,7 @@ impl ListType {
         }
     }
 
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Self {
         match s {
             "number" => ListType::Number,
@@ -880,11 +881,10 @@ impl InlineNode {
                 "target" => target = v.as_str(),
                 "title" => title = v.as_str(),
                 "children" => children = Some(v),
-                "rawJson" | "raw_json" => {
-                    if k == "rawJson" || raw_json.is_none() {
+                "rawJson" | "raw_json"
+                    if (k == "rawJson" || raw_json.is_none()) => {
                         raw_json = v.as_str();
                     }
-                }
                 _ => {}
             }
         }

@@ -699,8 +699,8 @@ fn parse_lexical_list(node: JsonRef<'_, '_>) -> SpookyBlock {
                 continue;
             }
             // Check if this listitem is a wrapper around a nested list (standard Lexical pattern).
-            if let Some(li_children) = child.get("children").and_then(|v| v.as_array()) {
-                if li_children.len() == 1
+            if let Some(li_children) = child.get("children").and_then(|v| v.as_array())
+                && li_children.len() == 1
                     && li_children
                         .first()
                         .and_then(|c| c.get("type"))
@@ -713,7 +713,6 @@ fn parse_lexical_list(node: JsonRef<'_, '_>) -> SpookyBlock {
                         continue;
                     }
                 }
-            }
 
             let value = child
                 .get("value")
@@ -1022,19 +1021,17 @@ fn extract_meta_type<'a>(raw_meta: &'a Option<String>, default: &'a str) -> Cow<
         if let Some(pos) = meta.find("\"type\":\"") {
             let start = pos + 8;
             let rest = &meta.as_bytes()[start..];
-            if let Some(rel) = simd::find_json_str_special(rest) {
-                if rest[rel] == b'"' {
+            if let Some(rel) = simd::find_json_str_special(rest)
+                && rest[rel] == b'"' {
                     return Cow::Borrowed(&meta[start..start + rel]);
                 }
-            }
         } else if !meta.contains("\"type\"") {
             return Cow::Borrowed(default);
         }
-        if let Some(doc) = parse_json(meta) {
-            if let Some(t) = doc.root().get("type").and_then(|v| v.as_str()) {
+        if let Some(doc) = parse_json(meta)
+            && let Some(t) = doc.root().get("type").and_then(|v| v.as_str()) {
                 return Cow::Owned(t.to_string());
             }
-        }
     }
     Cow::Borrowed(default)
 }
@@ -1742,11 +1739,10 @@ fn emit_list_markdown(
 ) {
     let mut num = start.max(1);
     for (idx, item) in items.iter().enumerate() {
-        if idx > 0 || !out.is_empty() {
-            if !out.ends_with('\n') && !out.is_empty() {
+        if (idx > 0 || !out.is_empty())
+            && !out.ends_with('\n') && !out.is_empty() {
                 out.push('\n');
             }
-        }
         for _ in 0..indent {
             out.push(' ');
         }
@@ -1797,13 +1793,12 @@ fn emit_inlines_markdown(nodes: &[InlineNode], out: &mut String) {
                 emit_inlines_markdown(children, out);
                 out.push_str("](");
                 out.push_str(url);
-                if let Some(t) = title {
-                    if !t.is_empty() {
+                if let Some(t) = title
+                    && !t.is_empty() {
                         out.push_str(" \"");
                         out.push_str(&t.replace('"', "\\\""));
                         out.push('"');
                     }
-                }
                 out.push(')');
             }
             InlineNode::LineBreak => {
@@ -1958,13 +1953,12 @@ pub fn markdown_to_document(markdown: &str, preserved_cards: &[PreservedCard]) -
                 preserved_cards.iter().find(|c| c.id == card_id)
             };
             if let Some(card) = found {
-                if let Some(parsed) = parse_json(&card.raw_json) {
-                    if let Ok(block) = parse_lexical_block(parsed.root()) {
+                if let Some(parsed) = parse_json(&card.raw_json)
+                    && let Ok(block) = parse_lexical_block(parsed.root()) {
                         blocks.push(block);
                         i += 1;
                         continue;
                     }
-                }
                 blocks.push(SpookyBlock::OpaqueCard {
                     node_type: card.card_type.clone(),
                     raw_json: card.raw_json.clone(),
@@ -2092,8 +2086,8 @@ pub fn markdown_to_document(markdown: &str, preserved_cards: &[PreservedCard]) -
         }
 
         // 8. Standalone image paragraph `![alt](url)`
-        if let Some((alt, url, title)) = parse_standalone_image(trimmed) {
-            if is_safe_url(&url) {
+        if let Some((alt, url, title)) = parse_standalone_image(trimmed)
+            && is_safe_url(&url) {
                 blocks.push(SpookyBlock::Image {
                     src: url,
                     alt: Some(alt),
@@ -2108,7 +2102,6 @@ pub fn markdown_to_document(markdown: &str, preserved_cards: &[PreservedCard]) -
                 i += 1;
                 continue;
             }
-        }
 
         // 9. Paragraph (coalesce contiguous plain lines)
         let mut para_lines: Vec<(&str, bool)> = Vec::new();
@@ -2587,8 +2580,7 @@ fn push_text_node(out: &mut Vec<InlineNode>, text: &str, format: u32) {
         node_type,
         raw_extra,
     }) = out.last_mut()
-    {
-        if *prev_fmt == format
+        && *prev_fmt == format
             && style.is_empty()
             && mode == "normal"
             && *detail == 0
@@ -2598,7 +2590,6 @@ fn push_text_node(out: &mut Vec<InlineNode>, text: &str, format: u32) {
             prev.push_str(text);
             return;
         }
-    }
     out.push(InlineNode::formatted_text(text, format));
 }
 
@@ -2675,8 +2666,8 @@ fn parse_inline_with_format(input: &str, base_fmt: u32, out: &mut Vec<InlineNode
         }
 
         // Links: `[label](url)` or `[label](url "title")`
-        if b == b'[' {
-            if let Some((label, url, title, end_pos)) = parse_inline_link(input, i) {
+        if b == b'['
+            && let Some((label, url, title, end_pos)) = parse_inline_link(input, i) {
                 flush(plain_start, i, out);
                 let mut link_children = Vec::new();
                 parse_inline_with_format(label, base_fmt, &mut link_children);
@@ -2696,12 +2687,11 @@ fn parse_inline_with_format(input: &str, base_fmt: u32, out: &mut Vec<InlineNode
                 plain_start = i;
                 continue;
             }
-        }
 
         // Bold + Italic `***...***`
-        if b == b'*' && i + 2 < n && bytes[i + 1] == b'*' && bytes[i + 2] == b'*' {
-            if let Some(close) = find_closing_delim(input, i + 3, "***") {
-                if close > i + 3 {
+        if b == b'*' && i + 2 < n && bytes[i + 1] == b'*' && bytes[i + 2] == b'*'
+            && let Some(close) = find_closing_delim(input, i + 3, "***")
+                && close > i + 3 {
                     flush(plain_start, i, out);
                     parse_inline_with_format(
                         &input[i + 3..close],
@@ -2712,27 +2702,24 @@ fn parse_inline_with_format(input: &str, base_fmt: u32, out: &mut Vec<InlineNode
                     plain_start = i;
                     continue;
                 }
-            }
-        }
 
         // Bold `**...**` or `__...__`
         if (b == b'*' || b == b'_') && i + 1 < n && bytes[i + 1] == b {
             let delim = if b == b'*' { "**" } else { "__" };
-            if let Some(close) = find_closing_delim(input, i + 2, delim) {
-                if close > i + 2 {
+            if let Some(close) = find_closing_delim(input, i + 2, delim)
+                && close > i + 2 {
                     flush(plain_start, i, out);
                     parse_inline_with_format(&input[i + 2..close], base_fmt | FORMAT_BOLD, out);
                     i = close + 2;
                     plain_start = i;
                     continue;
                 }
-            }
         }
 
         // Strikethrough `~~...~~`
-        if b == b'~' && i + 1 < n && bytes[i + 1] == b'~' {
-            if let Some(close) = find_closing_delim(input, i + 2, "~~") {
-                if close > i + 2 {
+        if b == b'~' && i + 1 < n && bytes[i + 1] == b'~'
+            && let Some(close) = find_closing_delim(input, i + 2, "~~")
+                && close > i + 2 {
                     flush(plain_start, i, out);
                     parse_inline_with_format(
                         &input[i + 2..close],
@@ -2743,8 +2730,6 @@ fn parse_inline_with_format(input: &str, base_fmt: u32, out: &mut Vec<InlineNode
                     plain_start = i;
                     continue;
                 }
-            }
-        }
 
         // Italic `*...*` or `_..._`
         if b == b'*' || b == b'_' {
@@ -2754,9 +2739,9 @@ fn parse_inline_with_format(input: &str, base_fmt: u32, out: &mut Vec<InlineNode
                 && i + 1 < n
                 && !bytes[i + 1].is_ascii_whitespace()
                 && bytes[i + 1] != b;
-            if valid_open {
-                if let Some(close) = find_single_emph_close(input, i + 1, b) {
-                    if close > i + 1 {
+            if valid_open
+                && let Some(close) = find_single_emph_close(input, i + 1, b)
+                    && close > i + 1 {
                         flush(plain_start, i, out);
                         parse_inline_with_format(
                             &input[i + 1..close],
@@ -2767,13 +2752,11 @@ fn parse_inline_with_format(input: &str, base_fmt: u32, out: &mut Vec<InlineNode
                         plain_start = i;
                         continue;
                     }
-                }
-            }
         }
 
         // Inline HTML tags `<u>`, `<sub>`, `<sup>` emitted by `document_to_markdown`
-        if b == b'<' {
-            if let Some((tag, fmt, inner, end_pos)) = parse_inline_html_format(input, i) {
+        if b == b'<'
+            && let Some((tag, fmt, inner, end_pos)) = parse_inline_html_format(input, i) {
                 let _ = tag;
                 flush(plain_start, i, out);
                 parse_inline_with_format(inner, base_fmt | fmt, out);
@@ -2781,7 +2764,6 @@ fn parse_inline_with_format(input: &str, base_fmt: u32, out: &mut Vec<InlineNode
                 plain_start = i;
                 continue;
             }
-        }
 
         match simd::find_md_inline_special(&bytes[i + 1..]) {
             Some(rel) => i += 1 + rel,
@@ -2885,12 +2867,11 @@ fn parse_inline_html_format(input: &str, start: usize) -> Option<(&'static str, 
         ("<sub>", "</sub>", FORMAT_SUBSCRIPT),
         ("<sup>", "</sup>", FORMAT_SUPERSCRIPT),
     ] {
-        if let Some(after_open) = rest.strip_prefix(open) {
-            if let Some(end_rel) = after_open.find(close) {
+        if let Some(after_open) = rest.strip_prefix(open)
+            && let Some(end_rel) = after_open.find(close) {
                 let inner = &after_open[..end_rel];
                 return Some((open, fmt, inner, start + open.len() + end_rel + close.len()));
             }
-        }
     }
     None
 }
@@ -2965,15 +2946,14 @@ fn split_render_lexical_output(raw: &str) -> RenderHtmlResult {
         };
     };
     let mut errors = Vec::new();
-    if let Some(doc) = parse_json(&raw[..nl]) {
-        if let Some(arr) = doc.root().as_array() {
+    if let Some(doc) = parse_json(&raw[..nl])
+        && let Some(arr) = doc.root().as_array() {
             for item in arr {
                 if let Some(s) = item.as_str() {
                     errors.push(s.to_string());
                 }
             }
         }
-    }
     RenderHtmlResult {
         html: raw[nl + 1..].to_string(),
         errors,

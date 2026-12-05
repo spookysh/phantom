@@ -34,7 +34,7 @@ fn hex_lower(bytes: &[u8]) -> String {
 // ---- Base64 (standard & URL-safe unpadded) ----
 
 fn base64_encode_alphabet(input: &[u8], alphabet: &[u8; 64], pad: bool) -> String {
-    let mut out = String::with_capacity(((input.len() + 2) / 3) * 4);
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
     let mut i = 0usize;
     while i + 3 <= input.len() {
         let n = ((input[i] as u32) << 16) | ((input[i + 1] as u32) << 8) | (input[i + 2] as u32);
@@ -113,7 +113,7 @@ pub fn md5(data: &[u8]) -> [u8; 16] {
     let mut d0 = 0x10325476u32;
 
     let bit_len = (data.len() as u64).wrapping_mul(8);
-    let mut msg = Vec::with_capacity(((data.len() + 9 + 63) / 64) * 64);
+    let mut msg = Vec::with_capacity((data.len() + 9).div_ceil(64) * 64);
     msg.extend_from_slice(data);
     msg.push(0x80);
     while (msg.len() % 64) != 56 {
@@ -121,7 +121,7 @@ pub fn md5(data: &[u8]) -> [u8; 16] {
     }
     msg.extend_from_slice(&bit_len.to_le_bytes());
 
-    for chunk in msg.chunks_exact(64) {
+    for chunk in msg.as_chunks::<64>().0 {
         let mut m = [0u32; 16];
         for (i, w) in m.iter_mut().enumerate() {
             let off = i * 4;
@@ -175,7 +175,7 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
         0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
     ];
     let bit_len = (data.len() as u64).wrapping_mul(8);
-    let mut msg = Vec::with_capacity(((data.len() + 9 + 63) / 64) * 64);
+    let mut msg = Vec::with_capacity((data.len() + 9).div_ceil(64) * 64);
     msg.extend_from_slice(data);
     msg.push(0x80);
     while (msg.len() % 64) != 56 {
@@ -183,11 +183,10 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
     }
     msg.extend_from_slice(&bit_len.to_be_bytes());
 
-    for chunk in msg.chunks_exact(64) {
+    for chunk in msg.as_chunks::<64>().0 {
         let mut w = [0u32; 64];
-        for i in 0..16 {
-            let off = i * 4;
-            w[i] = u32::from_be_bytes([chunk[off], chunk[off + 1], chunk[off + 2], chunk[off + 3]]);
+        for (slot, word) in w.iter_mut().zip(chunk.as_chunks::<4>().0) {
+            *slot = u32::from_be_bytes(*word);
         }
         for i in 16..64 {
             let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
@@ -260,7 +259,7 @@ pub fn sha384(data: &[u8]) -> [u8; 48] {
         0x67332667ffc00b31, 0x8eb44a8768581511, 0xdb0c2e0d64f98fa7, 0x47b5481dbefa4fa4,
     ];
     let bit_len = (data.len() as u128).wrapping_mul(8);
-    let mut msg = Vec::with_capacity(((data.len() + 17 + 127) / 128) * 128);
+    let mut msg = Vec::with_capacity((data.len() + 17).div_ceil(128) * 128);
     msg.extend_from_slice(data);
     msg.push(0x80);
     while (msg.len() % 128) != 112 {
@@ -268,14 +267,10 @@ pub fn sha384(data: &[u8]) -> [u8; 48] {
     }
     msg.extend_from_slice(&bit_len.to_be_bytes());
 
-    for chunk in msg.chunks_exact(128) {
+    for chunk in msg.as_chunks::<128>().0 {
         let mut w = [0u64; 80];
-        for i in 0..16 {
-            let off = i * 8;
-            w[i] = u64::from_be_bytes([
-                chunk[off], chunk[off + 1], chunk[off + 2], chunk[off + 3],
-                chunk[off + 4], chunk[off + 5], chunk[off + 6], chunk[off + 7],
-            ]);
+        for (slot, word) in w.iter_mut().zip(chunk.as_chunks::<8>().0) {
+            *slot = u64::from_be_bytes(*word);
         }
         for i in 16..80 {
             let s0 = w[i - 15].rotate_right(1) ^ w[i - 15].rotate_right(8) ^ (w[i - 15] >> 7);
@@ -421,12 +416,8 @@ fn blake2b_g(v: &mut [u64; 16], a: usize, b: usize, c: usize, d: usize, x: u64, 
 
 fn blake2b_compress(h: &mut [u64; 8], block: &[u8; 128], t: u128, last: bool) {
     let mut m = [0u64; 16];
-    for i in 0..16 {
-        let off = i * 8;
-        m[i] = u64::from_le_bytes([
-            block[off], block[off + 1], block[off + 2], block[off + 3],
-            block[off + 4], block[off + 5], block[off + 6], block[off + 7],
-        ]);
+    for (slot, word) in m.iter_mut().zip(block.as_chunks::<8>().0) {
+        *slot = u64::from_le_bytes(*word);
     }
     let mut v = [0u64; 16];
     v[..8].copy_from_slice(h);
@@ -502,7 +493,7 @@ const PHPASS_ITOA64: &[u8; 64] =
     b"./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
 fn phpass_encode64(input: &[u8]) -> String {
-    let mut out = String::with_capacity((input.len() * 4 + 2) / 3);
+    let mut out = String::with_capacity((input.len() * 4).div_ceil(3));
     let mut i = 0usize;
     while i < input.len() {
         let mut value = input[i] as u32;

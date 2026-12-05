@@ -1,5 +1,11 @@
 import type { Layer } from "effect"
 import type { SqlClient } from "effect/sql"
+import {
+  bytesToHex,
+  escapeHtml,
+  nowIso,
+  slugify as coreSlugify
+} from "@spookysh/core/utils"
 import type {
   BlobStore,
   CommentPort,
@@ -46,13 +52,7 @@ export interface FumiHandlerOptions {
   readonly layer: Layer.Layer<FumiPorts, any, never>
 }
 
-export const escapeHtml = (input: string): string =>
-  input
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;")
+export { bytesToHex, escapeHtml, nowIso }
 
 export const escapeAttr = (input: string): string =>
   escapeHtml(input).replaceAll("`", "&#96;")
@@ -71,18 +71,8 @@ export const escUrl = (raw: string): string => {
   return escapeAttr(trimmed)
 }
 
-export const slugify = (input: string, fallback = "item"): string => {
-  const cleaned = input
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 180)
-  return cleaned || fallback
-}
-
-export const nowIso = (): string => new Date().toISOString()
+export const slugify = (input: string, fallback = "item"): string =>
+  coreSlugify(input, { fallback, maxLength: 180 })
 
 export const toWpDate = (d: Date = new Date()): string => {
   const pad = (n: number) => String(n).padStart(2, "0")
@@ -105,17 +95,6 @@ export const isoToWpDate = (iso: string): string => {
   const parsed = new Date(iso)
   if (Number.isNaN(parsed.getTime())) return toWpDate(new Date())
   return toWpDate(parsed)
-}
-
-const HEX = "0123456789abcdef"
-
-export const bytesToHex = (bytes: Uint8Array): string => {
-  let out = ""
-  for (let i = 0; i < bytes.length; i++) {
-    const b = bytes[i]!
-    out += HEX[(b >> 4) & 0xf]! + HEX[b & 0xf]!
-  }
-  return out
 }
 
 export const randomHex = (byteLength = 16): string => {
