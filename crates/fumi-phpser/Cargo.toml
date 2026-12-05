@@ -1,0 +1,13 @@
+[package]
+name = "fumi-phpser"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Zero-dependency byte-exact PHP serialize/unserialize/maybe_serialize/is_serialized codec and length-safe URL rewriter"
+
+[lib]
+name = "fumi_phpser"
+crate-type = ["rlib"]
+
+[dependencies]
+spooky-json = { path = "../spooky-json" }

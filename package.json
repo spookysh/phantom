@@ -1,0 +1,19 @@
+{
+  "name": "@spookysh/cms-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "packageManager": "pnpm@12.15.0",
+  "scripts": {
+    "build:wasm": "bash scripts/build-wasm.sh",
+    "verify:firewall": "bun scripts/verify-zero-cloud-leak.ts",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "check": "pnpm verify:firewall && pnpm typecheck && pnpm test"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "7.0.2"
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "name": "@spookysh/standalone",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "spooky-cms": "./src/cli.ts"
+  },
+  "scripts": {
+    "start": "bun src/cli.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@spookysh/adapter-s3-smtp": "workspace:*",
+    "@spookysh/adapter-sqlite-local": "workspace:*",
+    "@spookysh/core": "workspace:*",
+    "@spookysh/fumi": "workspace:*",
+    "@spookysh/kage": "workspace:*",
+    "effect": "4.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "7.0.2"
+  }
+}

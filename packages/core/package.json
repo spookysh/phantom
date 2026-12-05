@@ -1,0 +1,29 @@
+{
+  "name": "@spookysh/core",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./ports": "./src/ports/index.ts",
+    "./cms": "./src/cms/index.ts",
+    "./extensions": "./src/extensions/index.ts",
+    "./ui-kit": "./src/ui-kit/index.ts",
+    "./wasm": "./src/wasm/index.ts",
+    "./wasm/kage": "./src/wasm/kage.ts",
+    "./wasm/fumi": "./src/wasm/fumi.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@9a74c82",
+    "@effect/ui-kit": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@9a74c82",
+    "effect": "4.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "7.0.2"
+  }
+}

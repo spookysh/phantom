@@ -1,0 +1,75 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/spooky-simd",
+    "crates/spooky-json",
+    "crates/spooky-html",
+    "crates/spooky-markdown",
+    "crates/spooky-kernels",
+    "crates/spooky-walrus",
+    "crates/spooky-ext-host",
+    "crates/spooky-plugin-sdk",
+    "crates/kage-lexical",
+    "crates/kage-koenig",
+    "crates/kage-core",
+    "crates/kage-ffi",
+    "crates/kage-wasm",
+    "crates/fumi-crypto",
+    "crates/fumi-phpser",
+    "crates/fumi-blocks",
+    "crates/fumi-theme-css",
+    "crates/fumi-wxr",
+    "crates/fumi-wasm",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/spookysh/cms"
+homepage = "https://spooky.sh"
+
+[profile.dev.package.reed-solomon-simd]
+opt-level = 3
+
+[profile.dev.package.walrus-blob-encoder]
+opt-level = 3
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "unwind"
+strip = true
+
+[profile.wasm-release]
+inherits = "release"
+opt-level = "s"
+panic = "abort"
+
+[profile.wasm-release.package.kage-core]
+opt-level = "z"
+
+[profile.wasm-release.package.zstd-rs]
+opt-level = "z"
+
+[profile.wasm-release.package.wasmi]
+opt-level = "z"
+
+[profile.wasm-release.package.wasmparser]
+opt-level = "z"
+
+[profile.wasm-release.package.reed-solomon-simd]
+opt-level = 3
+
+[profile.wasm-release.package.walrus-blob-encoder]
+opt-level = 3
+
+[profile.wasm-release.package.fumi-blocks]
+opt-level = 3
+
+[profile.wasm-release.package.fumi-theme-css]
+opt-level = 3
+
+[profile.wasm-release.package.fumi-wxr]
+opt-level = 3

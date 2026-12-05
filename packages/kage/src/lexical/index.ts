@@ -1,0 +1,604 @@
+import { escapeHtml } from "../types.ts"
+
+export interface LexicalRenderOptions {
+  readonly siteUrl?: string
+}
+
+export interface LexicalRenderResult {
+  readonly html: string
+  readonly errors: ReadonlyArray<string>
+}
+
+interface OptionalKageWasmModule {
+  readonly render_lexical?: (lexical: string, siteUrl: string) => string
+}
+
+let cachedWasmModule: OptionalKageWasmModule | null | undefined = undefined
+
+const tryLoadKageWasm = async (): Promise<OptionalKageWasmModule | null> => {
+  if (cachedWasmModule !== undefined) return cachedWasmModule
+  try {
+    const dynamicPath = ["..", "..", "..", "..", "crates", "kage-wasm", "pkg", "kage_wasm.js"].join("/")
+    const mod = (await import(/* @vite-ignore */ dynamicPath)) as OptionalKageWasmModule
+    if (typeof mod?.render_lexical === "function") {
+      cachedWasmModule = mod
+      return mod
+    }
+  } catch {
+    // Optional WASM package not built; fall back cleanly to pure-TS renderer.
+  }
+  cachedWasmModule = null
+  return null
+}
+
+const FORMAT_BOLD = 1
+const FORMAT_ITALIC = 2
+const FORMAT_STRIKETHROUGH = 4
+const FORMAT_UNDERLINE = 8
+const FORMAT_CODE = 16
+const FORMAT_SUBSCRIPT = 32
+const FORMAT_SUPERSCRIPT = 64
+
+const sanitizeHref = (href: string): string => {
+  const trimmed = href.trim()
+  if (/^(javascript|vbscript|data:text\/html):/i.test(trimmed)) return "#"
+  return trimmed
+}
+
+const renderMarkdownInline = (text: string): string => {
+  let out = escapeHtml(text)
+  out = out.replace(/`([^`]+)`/g, "<code>$1</code>")
+  out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+  out = out.replace(/__([^_]+)__/g, "<strong>$1</strong>")
+  out = out.replace(/\*([^*]+)\*/g, "<em>$1</em>")
+  out = out.replace(/_([^_]+)_/g, "<em>$1</em>")
+  out = out.replace(/~~([^~]+)~~/g, "<s>$1</s>")
+  out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label: string, url: string) => {
+    const safeUrl = escapeHtml(sanitizeHref(url))
+    return `<a href="${safeUrl}">${label}</a>`
+  })
+  return out
+}
+
+export const renderSimpleMarkdown = (md: string): string => {
+  const lines = md.replace(/\r\n/g, "\n").split("\n")
+  const out: string[] = []
+  let inCode = false
+  let codeLang = ""
+  let codeLines: string[] = []
+  let listType: "ul" | "ol" | null = null
+
+  const closeList = () => {
+    if (listType) {
+      out.push(`</${listType}>`)
+      listType = null
+    }
+  }
+
+  for (const line of lines) {
+    if (line.startsWith("```")) {
+      closeList()
+      if (!inCode) {
+        inCode = true
+        codeLang = line.slice(3).trim()
+        codeLines = []
+      } else {
+        const langAttr = codeLang ? ` class="language-${escapeHtml(codeLang)}"` : ""
+        out.push(`<pre><code${langAttr}>${escapeHtml(codeLines.join("\n"))}</code></pre>`)
+        inCode = false
+        codeLang = ""
+        codeLines = []
+      }
+      continue
+    }
+    if (inCode) {
+      codeLines.push(line)
+      continue
+    }
+    const trimmed = line.trim()
+    if (!trimmed) {
+      closeList()
+      continue
+    }
+    const heading = /^(#{1,6})\s+(.*)$/.exec(trimmed)
+    if (heading) {
+      closeList()
+      const level = heading[1]!.length
+      out.push(`<h${level}>${renderMarkdownInline(heading[2]!)}</h${level}>`)
+      continue
+    }
+    if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+      closeList()
+      out.push("<hr>")
+      continue
+    }
+    if (trimmed.startsWith("> ")) {
+      closeList()
+      out.push(`<blockquote><p>${renderMarkdownInline(trimmed.slice(2))}</p></blockquote>`)
+      continue
+    }
+    const ulMatch = /^[-*+]\s+(.*)$/.exec(trimmed)
+    if (ulMatch) {
+      if (listType !== "ul") {
+        closeList()
+        listType = "ul"
+        out.push("<ul>")
+      }
+      out.push(`<li>${renderMarkdownInline(ulMatch[1]!)}</li>`)
+      continue
+    }
+    const olMatch = /^\d+\.\s+(.*)$/.exec(trimmed)
+    if (olMatch) {
+      if (listType !== "ol") {
+        closeList()
+        listType = "ol"
+        out.push("<ol>")
+      }
+      out.push(`<li>${renderMarkdownInline(olMatch[1]!)}</li>`)
+      continue
+    }
+    closeList()
+    out.push(`<p>${renderMarkdownInline(trimmed)}</p>`)
+  }
+  closeList()
+  if (inCode) {
+    const langAttr = codeLang ? ` class="language-${escapeHtml(codeLang)}"` : ""
+    out.push(`<pre><code${langAttr}>${escapeHtml(codeLines.join("\n"))}</code></pre>`)
+  }
+  return out.join("\n")
+}
+
+interface LexicalNode {
+  readonly type: string
+  readonly [key: string]: unknown
+}
+
+const str = (v: unknown, fallback = ""): string => (typeof v === "string" ? v : fallback)
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null)
+const bool = (v: unknown): boolean => Boolean(v)
+const childrenOf = (node: LexicalNode): ReadonlyArray<LexicalNode> =>
+  Array.isArray(node.children) ? (node.children as ReadonlyArray<LexicalNode>) : []
+
+const renderTextNode = (node: LexicalNode): string => {
+  let html = escapeHtml(str(node.text))
+  const format = typeof node.format === "number" ? node.format : 0
+  if (format & FORMAT_CODE) html = `<code>${html}</code>`
+  if (format & FORMAT_BOLD) html = `<strong>${html}</strong>`
+  if (format & FORMAT_ITALIC) html = `<em>${html}</em>`
+  if (format & FORMAT_STRIKETHROUGH) html = `<s>${html}</s>`
+  if (format & FORMAT_UNDERLINE) html = `<u>${html}</u>`
+  if (format & FORMAT_SUBSCRIPT) html = `<sub>${html}</sub>`
+  if (format & FORMAT_SUPERSCRIPT) html = `<sup>${html}</sup>`
+  return html
+}
+
+const renderCardWidthClass = (cardWidth: unknown): string => {
+  if (cardWidth === "wide") return " kg-width-wide"
+  if (cardWidth === "full") return " kg-width-full"
+  return ""
+}
+
+const renderNode = (node: LexicalNode, errors: string[]): string => {
+  switch (node.type) {
+    case "root":
+      return childrenOf(node).map((c) => renderNode(c, errors)).join("\n")
+    case "text":
+    case "extended-text":
+      return renderTextNode(node)
+    case "linebreak":
+      return "<br>"
+    case "tab":
+      return "\t"
+    case "paragraph": {
+      const inner = childrenOf(node).map((c) => renderNode(c, errors)).join("")
+      return `<p>${inner}</p>`
+    }
+    case "heading":
+    case "extended-heading": {
+      const tag = /^h[1-6]$/.test(str(node.tag)) ? str(node.tag) : "h2"
+      const inner = childrenOf(node).map((c) => renderNode(c, errors)).join("")
+      const slug = inner.replace(/<[^>]+>/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
+      const idAttr = slug ? ` id="${escapeHtml(slug)}"` : ""
+      return `<${tag}${idAttr}>${inner}</${tag}>`
+    }
+    case "quote":
+    case "extended-quote": {
+      const inner = childrenOf(node).map((c) => renderNode(c, errors)).join("")
+      return `<blockquote>${inner}</blockquote>`
+    }
+    case "list": {
+      const tag = node.listType === "number" || node.tag === "ol" ? "ol" : "ul"
+      const inner = childrenOf(node).map((c) => renderNode(c, errors)).join("")
+      return `<${tag}>${inner}</${tag}>`
+    }
+    case "listitem": {
+      const inner = childrenOf(node).map((c) => renderNode(c, errors)).join("")
+      return `<li>${inner}</li>`
+    }
+    case "link":
+    case "autolink": {
+      const url = escapeHtml(sanitizeHref(str(node.url)))
+      const target = node.target ? ` target="${escapeHtml(str(node.target))}"` : ""
+      const rel = node.rel ? ` rel="${escapeHtml(str(node.rel))}"` : ""
+      const inner = childrenOf(node).map((c) => renderNode(c, errors)).join("")
+      return `<a href="${url}"${target}${rel}>${inner}</a>`
+    }
+    case "code": {
+      const inner = childrenOf(node).map((c) => renderNode(c, errors)).join("")
+      const lang = str(node.language)
+      const cls = lang ? ` class="language-${escapeHtml(lang)}"` : ""
+      return `<pre><code${cls}>${inner}</code></pre>`
+    }
+    case "codeblock": {
+      const code = escapeHtml(str(node.code))
+      const lang = str(node.language)
+      const caption = str(node.caption)
+      const cls = lang ? ` class="language-${escapeHtml(lang)}"` : ""
+      const pre = `<pre><code${cls}>${code}</code></pre>`
+      return caption
+        ? `<figure class="kg-card kg-code-card">${pre}<figcaption>${escapeHtml(caption)}</figcaption></figure>`
+        : pre
+    }
+    case "horizontalrule":
+    case "hr":
+      return "<hr>"
+    case "image": {
+      const src = escapeHtml(sanitizeHref(str(node.src)))
+      if (!src) return ""
+      const alt = escapeHtml(str(node.alt))
+      const title = str(node.title) ? ` title="${escapeHtml(str(node.title))}"` : ""
+      const w = num(node.width) ? ` width="${num(node.width)}"` : ""
+      const h = num(node.height) ? ` height="${num(node.height)}"` : ""
+      const caption = str(node.caption)
+      const href = str(node.href)
+      const img = `<img src="${src}" class="kg-image" alt="${alt}" loading="lazy"${title}${w}${h}>`
+      const media = href ? `<a href="${escapeHtml(sanitizeHref(href))}">${img}</a>` : img
+      const figcap = caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : ""
+      return `<figure class="kg-card kg-image-card${renderCardWidthClass(node.cardWidth)}${caption ? " kg-card-hascaption" : ""}">${media}${figcap}</figure>`
+    }
+    case "markdown":
+      return renderSimpleMarkdown(str(node.markdown))
+    case "html":
+      return str(node.html)
+    case "callout": {
+      const emoji = str(node.calloutEmoji)
+      const text = str(node.calloutText)
+      const bg = escapeHtml(str(node.backgroundColor, "grey"))
+      const emojiHtml = emoji ? `<div class="kg-callout-emoji">${escapeHtml(emoji)}</div>` : ""
+      return `<div class="kg-card kg-callout-card kg-callout-card-${bg}">${emojiHtml}<div class="kg-callout-text">${text}</div></div>`
+    }
+    case "bookmark": {
+      const url = escapeHtml(sanitizeHref(str(node.url)))
+      const meta = (typeof node.metadata === "object" && node.metadata !== null
+        ? node.metadata
+        : {}) as Record<string, unknown>
+      const title = escapeHtml(str(meta.title, str(node.url)))
+      const description = escapeHtml(str(meta.description))
+      const publisher = escapeHtml(str(meta.publisher))
+      const thumbnail = str(meta.thumbnail)
+      const caption = str(node.caption)
+      const thumbHtml = thumbnail
+        ? `<div class="kg-bookmark-thumbnail"><img src="${escapeHtml(sanitizeHref(thumbnail))}" alt=""></div>`
+        : ""
+      const figcap = caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : ""
+      return `<figure class="kg-card kg-bookmark-card"><a class="kg-bookmark-container" href="${url}"><div class="kg-bookmark-content"><div class="kg-bookmark-title">${title}</div><div class="kg-bookmark-description">${description}</div><div class="kg-bookmark-metadata"><span class="kg-bookmark-publisher">${publisher}</span></div></div>${thumbHtml}</a>${figcap}</figure>`
+    }
+    case "gallery": {
+      const images = Array.isArray(node.images) ? (node.images as ReadonlyArray<Record<string, unknown>>) : []
+      const caption = str(node.caption)
+      const imgsHtml = images
+        .map((img) => {
+          const src = escapeHtml(sanitizeHref(str(img.src)))
+          const alt = escapeHtml(str(img.alt))
+          return `<div class="kg-gallery-image"><img src="${src}" alt="${alt}" loading="lazy"></div>`
+        })
+        .join("")
+      const figcap = caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : ""
+      return `<figure class="kg-card kg-gallery-card kg-width-wide"><div class="kg-gallery-container"><div class="kg-gallery-row">${imgsHtml}</div></div>${figcap}</figure>`
+    }
+    case "video": {
+      const src = escapeHtml(sanitizeHref(str(node.src)))
+      const poster = str(node.thumbnailSrc) ? ` poster="${escapeHtml(sanitizeHref(str(node.thumbnailSrc)))}"` : ""
+      const loop = bool(node.loop) ? " loop" : ""
+      const caption = str(node.caption)
+      const figcap = caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : ""
+      return `<figure class="kg-card kg-video-card${renderCardWidthClass(node.cardWidth)}"><div class="kg-video-container"><video src="${src}" controls playsinline preload="metadata"${poster}${loop}></video></div>${figcap}</figure>`
+    }
+    case "audio": {
+      const src = escapeHtml(sanitizeHref(str(node.src)))
+      const title = escapeHtml(str(node.title, "Audio"))
+      return `<div class="kg-card kg-audio-card"><div class="kg-audio-title">${title}</div><audio src="${src}" controls preload="metadata"></audio></div>`
+    }
+    case "file": {
+      const src = escapeHtml(sanitizeHref(str(node.src)))
+      const title = escapeHtml(str(node.fileTitle, str(node.fileName, "Download")))
+      const caption = str(node.fileCaption)
+      const capHtml = caption ? `<div class="kg-file-card-caption">${escapeHtml(caption)}</div>` : ""
+      return `<div class="kg-card kg-file-card"><a class="kg-file-card-container" href="${src}" download><div class="kg-file-card-contents"><div class="kg-file-card-title">${title}</div>${capHtml}</div></a></div>`
+    }
+    case "button": {
+      const text = escapeHtml(str(node.buttonText, "Button"))
+      const url = escapeHtml(sanitizeHref(str(node.buttonUrl, "#")))
+      const align = escapeHtml(str(node.alignment, "center"))
+      return `<div class="kg-card kg-button-card kg-align-${align}"><a href="${url}" class="kg-btn kg-btn-accent">${text}</a></div>`
+    }
+    case "toggle": {
+      const heading = str(node.heading)
+      const content = str(node.content)
+      return `<div class="kg-card kg-toggle-card"><details><summary class="kg-toggle-heading-text">${heading}</summary><div class="kg-toggle-content">${content}</div></details></div>`
+    }
+    case "header": {
+      const heading = str(node.heading)
+      const subheading = str(node.subheading)
+      const size = escapeHtml(str(node.size, "small"))
+      const style = escapeHtml(str(node.style, "dark"))
+      const btn =
+        bool(node.buttonEnabled) && str(node.buttonUrl)
+          ? `<a href="${escapeHtml(sanitizeHref(str(node.buttonUrl)))}" class="kg-header-card-button">${escapeHtml(str(node.buttonText, "Learn more"))}</a>`
+          : ""
+      return `<div class="kg-card kg-header-card kg-width-full kg-size-${size} kg-style-${style}"><h2 class="kg-header-card-header">${heading}</h2>${subheading ? `<h3 class="kg-header-card-subheader">${subheading}</h3>` : ""}${btn}</div>`
+    }
+    case "product": {
+      const title = str(node.productTitle)
+      const desc = str(node.productDescription)
+      const img = str(node.productImageSrc)
+      const btn =
+        bool(node.productButtonEnabled) && str(node.productUrl)
+          ? `<a href="${escapeHtml(sanitizeHref(str(node.productUrl)))}" class="kg-product-card-button kg-btn-accent">${escapeHtml(str(node.productButton, "View"))}</a>`
+          : ""
+      return `<div class="kg-card kg-product-card"><div class="kg-product-card-container">${img ? `<img src="${escapeHtml(sanitizeHref(img))}" class="kg-product-card-image" alt="">` : ""}<div class="kg-product-card-title-container"><h4 class="kg-product-card-title">${title}</h4></div><div class="kg-product-card-description">${desc}</div>${btn}</div></div>`
+    }
+    case "embed": {
+      const embedHtml = str(node.html)
+      const caption = str(node.caption)
+      const figcap = caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : ""
+      return `<figure class="kg-card kg-embed-card">${embedHtml}${figcap}</figure>`
+    }
+    case "paywall":
+      return "<!--members-only-->"
+    case "signup": {
+      const heading = str(node.header, "Sign up for updates")
+      const subheading = str(node.subheader)
+      const btnText = escapeHtml(str(node.buttonText, "Subscribe"))
+      return `<div class="kg-card kg-signup-card"><div class="kg-signup-card-content"><h2 class="kg-signup-card-heading">${heading}</h2>${subheading ? `<p class="kg-signup-card-subheading">${subheading}</p>` : ""}<form class="kg-signup-card-form" data-members-form="signup"><input type="email" required placeholder="jamie@example.com"><button type="submit">${btnText}</button></form></div></div>`
+    }
+    case "cta": {
+      const html = str(node.html)
+      const btn =
+        bool(node.showButton) && str(node.buttonUrl)
+          ? `<a href="${escapeHtml(sanitizeHref(str(node.buttonUrl)))}" class="kg-cta-button">${escapeHtml(str(node.buttonText, "Learn more"))}</a>`
+          : ""
+      return `<div class="kg-card kg-cta-card"><div class="kg-cta-content">${html}${btn}</div></div>`
+    }
+    default: {
+      if (Array.isArray(node.children)) {
+        return childrenOf(node).map((c) => renderNode(c, errors)).join("")
+      }
+      errors.push(`Unknown Lexical node type "${node.type}"`)
+      return ""
+    }
+  }
+}
+
+export const renderLexicalSync = (lexical: string): LexicalRenderResult => {
+  const errors: string[] = []
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(lexical)
+  } catch (err) {
+    return { html: "", errors: [`Invalid Lexical JSON: ${err instanceof Error ? err.message : String(err)}`] }
+  }
+  if (!parsed || typeof parsed !== "object" || !("root" in parsed)) {
+    return { html: "", errors: ["Missing root node in Lexical document"] }
+  }
+  const root = (parsed as { root: LexicalNode }).root
+  const html = renderNode(root, errors)
+  return { html, errors }
+}
+
+/** Renders Lexical JSON to HTML, attempting optional `crates/kage-wasm/pkg` first, with complete pure-TS fallback. */
+export const renderLexical = async (
+  lexical: string,
+  options: LexicalRenderOptions = {}
+): Promise<LexicalRenderResult> => {
+  const wasm = await tryLoadKageWasm()
+  if (wasm?.render_lexical) {
+    try {
+      const html = wasm.render_lexical(lexical, options.siteUrl ?? "")
+      return { html, errors: [] }
+    } catch {
+      // Fall through to pure-TS renderer on unexpected WASM error.
+    }
+  }
+  return renderLexicalSync(lexical)
+}
+
+/** Renders legacy Ghost Mobiledoc v0.3 JSON to HTML. */
+export const renderMobiledoc = (raw: string): string => {
+  try {
+    const doc = JSON.parse(raw) as {
+      cards?: ReadonlyArray<[string, Record<string, unknown>]>
+      sections?: ReadonlyArray<unknown[]>
+    }
+    const cards = doc.cards ?? []
+    const sections = doc.sections ?? []
+    const out: string[] = []
+    for (const sec of sections) {
+      const kind = sec[0]
+      if (kind === 1) {
+        const tag = typeof sec[1] === "string" && /^(p|h[1-6]|blockquote)$/i.test(sec[1]) ? sec[1].toLowerCase() : "p"
+        const markers = Array.isArray(sec[2]) ? (sec[2] as ReadonlyArray<unknown[]>) : []
+        const text = markers.map((m) => (typeof m[3] === "string" ? escapeHtml(m[3]) : "")).join("")
+        out.push(`<${tag}>${text}</${tag}>`)
+      } else if (kind === 3) {
+        const tag = sec[1] === "ol" ? "ol" : "ul"
+        const items = Array.isArray(sec[2]) ? (sec[2] as ReadonlyArray<ReadonlyArray<unknown[]>>) : []
+        const lis = items
+          .map((markers) => `<li>${markers.map((m) => (typeof m[3] === "string" ? escapeHtml(m[3]) : "")).join("")}</li>`)
+          .join("")
+        out.push(`<${tag}>${lis}</${tag}>`)
+      } else if (kind === 10 && typeof sec[1] === "number") {
+        const card = cards[sec[1]]
+        if (!card) continue
+        const [cardName, payload] = card
+        if (cardName === "html") out.push(str(payload?.html))
+        else if (cardName === "markdown") out.push(renderSimpleMarkdown(str(payload?.markdown)))
+        else if (cardName === "hr") out.push("<hr>")
+        else if (cardName === "paywall") out.push("<!--members-only-->")
+        else if (cardName === "image" && str(payload?.src)) {
+          out.push(`<figure class="kg-card kg-image-card"><img src="${escapeHtml(sanitizeHref(str(payload.src)))}" alt="${escapeHtml(str(payload.alt))}"></figure>`)
+        }
+      }
+    }
+    return out.join("\n")
+  } catch {
+    return ""
+  }
+}
+
+/** Converts Markdown into a Ghost-compatible Lexical JSON document. */
+export const markdownToLexical = (markdown: string): string => {
+  const blocks = markdown.replace(/\r\n/g, "\n").split(/\n{2,}/)
+  const children: Record<string, unknown>[] = []
+  for (const rawBlock of blocks) {
+    const block = rawBlock.trim()
+    if (!block) continue
+    const heading = /^(#{1,6})\s+(.*)$/.exec(block)
+    if (heading) {
+      children.push({
+        type: "heading",
+        tag: `h${heading[1]!.length}`,
+        version: 1,
+        children: [{ type: "text", text: heading[2]!, format: 0, version: 1 }]
+      })
+      continue
+    }
+    if (/^(-{3,}|\*{3,}|_{3,})$/.test(block)) {
+      children.push({ type: "horizontalrule", version: 1 })
+      continue
+    }
+    if (block.startsWith("```") && block.endsWith("```")) {
+      const lines = block.split("\n")
+      const lang = lines[0]!.slice(3).trim()
+      const code = lines.slice(1, -1).join("\n")
+      children.push({ type: "codeblock", code, language: lang, version: 1 })
+      continue
+    }
+    if (block.startsWith("> ")) {
+      children.push({
+        type: "quote",
+        version: 1,
+        children: [{ type: "text", text: block.replace(/^>\s?/gm, ""), format: 0, version: 1 }]
+      })
+      continue
+    }
+    children.push({
+      type: "paragraph",
+      version: 1,
+      children: [{ type: "text", text: block, format: 0, version: 1 }]
+    })
+  }
+  return JSON.stringify({
+    root: {
+      type: "root",
+      direction: "ltr",
+      format: "",
+      indent: 0,
+      version: 1,
+      children
+    }
+  })
+}
+
+/** Wraps raw HTML inside a Lexical document (using an `html` card to preserve markup losslessly). */
+export const htmlToLexical = (html: string): string =>
+  JSON.stringify({
+    root: {
+      type: "root",
+      direction: "ltr",
+      format: "",
+      indent: 0,
+      version: 1,
+      children: html.trim() ? [{ type: "html", version: 1, html }] : []
+    }
+  })
+
+/** Strips HTML tags and decodes common entities into clean plaintext. */
+export const htmlToPlaintext = (html: string): string =>
+  html
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|h[1-6]|li|blockquote|pre|tr)>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+
+export const extractExcerpt = (plaintext: string, maxChars = 300): string => {
+  const clean = plaintext.replace(/\s+/g, " ").trim()
+  if (clean.length <= maxChars) return clean
+  return `${clean.slice(0, maxChars).replace(/\s+\S*$/, "")}…`
+}
+
+export const estimateReadingTime = (plaintext: string): number => {
+  const words = plaintext.trim() ? plaintext.trim().split(/\s+/).length : 0
+  return Math.max(1, Math.ceil(words / 275))
+}
+
+export const isLexicalDocument = (value: unknown): boolean => {
+  let doc: unknown = value
+  if (typeof value === "string") {
+    try {
+      doc = JSON.parse(value)
+    } catch {
+      return false
+    }
+  }
+  if (!doc || typeof doc !== "object" || !("root" in doc)) return false
+  const root = (doc as { root: unknown }).root
+  return (
+    typeof root === "object" &&
+    root !== null &&
+    (root as { type?: unknown }).type === "root" &&
+    Array.isArray((root as { children?: unknown }).children)
+  )
+}
+
+export const rewriteLexicalUrls = (lexical: string, fromUrl: string, toUrl: string): { readonly result: string; readonly count: number } => {
+  if (!fromUrl || fromUrl === toUrl) return { result: lexical, count: 0 }
+  let count = 0
+  const walk = (v: unknown): unknown => {
+    if (typeof v === "string") {
+      if (v.includes(fromUrl)) {
+        const parts = v.split(fromUrl)
+        count += parts.length - 1
+        return parts.join(toUrl)
+      }
+      return v
+    }
+    if (Array.isArray(v)) return v.map(walk)
+    if (v && typeof v === "object") {
+      const out: Record<string, unknown> = {}
+      for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+        out[k] = walk(val)
+      }
+      return out
+    }
+    return v
+  }
+  try {
+    const parsed = JSON.parse(lexical)
+    return { result: JSON.stringify(walk(parsed)), count }
+  } catch {
+    if (!lexical.includes(fromUrl)) return { result: lexical, count: 0 }
+    const parts = lexical.split(fromUrl)
+    return { result: parts.join(toUrl), count: parts.length - 1 }
+  }
+}

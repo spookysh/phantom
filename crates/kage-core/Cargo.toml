@@ -1,0 +1,18 @@
+[package]
+name = "kage-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure, zero-dependency Rust content AST & lifecycle engine for Kage (Ghost 6.80-compatible)"
+
+[lib]
+name = "kage_core"
+crate-type = ["rlib"]
+
+[dependencies]
+spooky-simd = { path = "../spooky-simd" }
+spooky-json = { path = "../spooky-json" }
+spooky-html = { path = "../spooky-html" }
+spooky-markdown = { path = "../spooky-markdown" }
+kage-koenig = { path = "../kage-koenig" }
+kage-lexical = { path = "../kage-lexical" }
