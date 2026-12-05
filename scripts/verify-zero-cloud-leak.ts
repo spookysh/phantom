@@ -67,6 +67,7 @@ const CLOUD_PACKAGE_AND_TYPE_RULES: ReadonlyArray<PatternRule> = [
   { label: "KVNamespace", regex: /\bKVNamespace\b/ },
   { label: "D1Database", regex: /\bD1Database\b/ },
   { label: "AnalyticsEngineDataset", regex: /\bAnalyticsEngineDataset\b/ },
+  { label: "Fetcher", regex: /\bFetcher\b/ },
   { label: "ExecutionContext", regex: /\bExecutionContext\b/ }
 ]
 

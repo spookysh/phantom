@@ -16,8 +16,7 @@
     "dayjs": "1.11.23",
     "effect": "4.2.0",
     "fflate": "0.8.3",
-    "handlebars": "4.7.10",
-    "linkedom": "0.18.15"
+    "handlebars": "4.7.10"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
