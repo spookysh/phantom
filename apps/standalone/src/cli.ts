@@ -9,9 +9,8 @@ const main = async (): Promise<void> => {
   }
 
   const running = await startStandaloneServer(config)
-  const adminPath = config.engine === "kage" ? "/ghost/" : "/wp-admin/"
   console.log(
-    `[spooky-cms] engine=${config.engine} listening on ${running.url} (admin: ${running.url}${adminPath}, db: ${config.dbPath})`
+    `[spooky-phantom] listening on ${running.url} (admin: ${running.url}/ghost/, db: ${config.dbPath})`
   )
 
   const shutdown = async () => {
@@ -23,6 +22,6 @@ const main = async (): Promise<void> => {
 }
 
 main().catch((err) => {
-  console.error(`[spooky-cms] fatal:`, err instanceof Error ? err.message : err)
+  console.error(`[spooky-phantom] fatal:`, err instanceof Error ? err.message : err)
   process.exit(1)
 })

@@ -1,0 +1,31 @@
+{
+  "name": "@spookysh/phantom",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./ports": "./src/ports/index.ts",
+    "./schema": "./src/schema/index.ts",
+    "./extensions": "./src/extensions/index.ts",
+    "./ui-kit": "./src/ui-kit/index.ts",
+    "./utils": "./src/utils.ts",
+    "./wasm": "./src/wasm/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@9a74c82",
+    "@handlebars/parser": "2.2.4",
+    "dayjs": "1.11.23",
+    "effect": "4.2.0",
+    "fflate": "0.8.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "7.0.2"
+  }
+}

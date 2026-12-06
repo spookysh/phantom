@@ -130,62 +130,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5905ec755cc8386d7928353e4d356d2be3e89e81e5ca01fe630a1ca4d08dc175"
 
 [[package]]
-name = "fumi-blocks"
-version = "0.1.0"
-dependencies = [
- "spooky-json",
- "spooky-simd",
-]
-
-[[package]]
-name = "fumi-crypto"
-version = "0.1.0"
-dependencies = [
- "spooky-kernels",
-]
-
-[[package]]
-name = "fumi-phpser"
-version = "0.1.0"
-dependencies = [
- "spooky-json",
-]
-
-[[package]]
-name = "fumi-theme-css"
-version = "0.1.0"
-dependencies = [
- "spooky-json",
- "spooky-simd",
-]
-
-[[package]]
-name = "fumi-wasm"
-version = "0.1.0"
-dependencies = [
- "fumi-blocks",
- "fumi-crypto",
- "fumi-phpser",
- "fumi-theme-css",
- "fumi-wxr",
- "spooky-ext-host",
- "spooky-html",
- "spooky-json",
- "spooky-kernels",
- "spooky-markdown",
- "walrus-blob-encoder",
- "wasm-bindgen",
-]
-
-[[package]]
-name = "fumi-wxr"
-version = "0.1.0"
-dependencies = [
- "spooky-json",
- "spooky-simd",
-]
-
-[[package]]
 name = "generic-array"
 version = "0.14.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -193,60 +137,6 @@ checksum = "85649ca51fd72272d7821adaf274ad91c288277713d9c18820d8499a7ff69e9a"
 dependencies = [
  "typenum",
  "version_check",
-]
-
-[[package]]
-name = "kage-core"
-version = "0.1.0"
-dependencies = [
- "kage-koenig",
- "kage-lexical",
- "spooky-html",
- "spooky-json",
- "spooky-markdown",
- "spooky-simd",
-]
-
-[[package]]
-name = "kage-ffi"
-version = "0.1.0"
-dependencies = [
- "kage-core",
- "spooky-html",
- "spooky-json",
-]
-
-[[package]]
-name = "kage-koenig"
-version = "0.1.0"
-dependencies = [
- "spooky-html",
- "spooky-json",
- "spooky-simd",
-]
-
-[[package]]
-name = "kage-lexical"
-version = "0.1.0"
-dependencies = [
- "kage-koenig",
- "spooky-html",
- "spooky-json",
- "spooky-markdown",
- "spooky-simd",
-]
-
-[[package]]
-name = "kage-wasm"
-version = "0.1.0"
-dependencies = [
- "kage-core",
- "kage-lexical",
- "spooky-html",
- "spooky-json",
- "spooky-kernels",
- "spooky-markdown",
- "wasm-bindgen",
 ]
 
 [[package]]
@@ -275,6 +165,62 @@ name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
+
+[[package]]
+name = "phantom-core"
+version = "0.1.0"
+dependencies = [
+ "phantom-koenig",
+ "phantom-lexical",
+ "spooky-html",
+ "spooky-json",
+ "spooky-markdown",
+ "spooky-simd",
+]
+
+[[package]]
+name = "phantom-ffi"
+version = "0.1.0"
+dependencies = [
+ "phantom-core",
+ "spooky-html",
+ "spooky-json",
+]
+
+[[package]]
+name = "phantom-koenig"
+version = "0.1.0"
+dependencies = [
+ "spooky-html",
+ "spooky-json",
+ "spooky-simd",
+]
+
+[[package]]
+name = "phantom-lexical"
+version = "0.1.0"
+dependencies = [
+ "phantom-koenig",
+ "spooky-html",
+ "spooky-json",
+ "spooky-markdown",
+ "spooky-simd",
+]
+
+[[package]]
+name = "phantom-wasm"
+version = "0.1.0"
+dependencies = [
+ "phantom-core",
+ "phantom-lexical",
+ "spooky-ext-host",
+ "spooky-html",
+ "spooky-json",
+ "spooky-kernels",
+ "spooky-markdown",
+ "walrus-blob-encoder",
+ "wasm-bindgen",
+]
 
 [[package]]
 name = "proc-macro2"

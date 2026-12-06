@@ -9,24 +9,18 @@ members = [
     "crates/spooky-walrus",
     "crates/spooky-ext-host",
     "crates/spooky-plugin-sdk",
-    "crates/kage-lexical",
-    "crates/kage-koenig",
-    "crates/kage-core",
-    "crates/kage-ffi",
-    "crates/kage-wasm",
-    "crates/fumi-crypto",
-    "crates/fumi-phpser",
-    "crates/fumi-blocks",
-    "crates/fumi-theme-css",
-    "crates/fumi-wxr",
-    "crates/fumi-wasm",
+    "crates/phantom-lexical",
+    "crates/phantom-koenig",
+    "crates/phantom-core",
+    "crates/phantom-ffi",
+    "crates/phantom-wasm",
 ]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
-repository = "https://github.com/spookysh/cms"
+repository = "https://github.com/spookysh/phantom"
 homepage = "https://spooky.sh"
 
 [profile.dev.package.reed-solomon-simd]
@@ -47,7 +41,7 @@ inherits = "release"
 opt-level = "s"
 panic = "abort"
 
-[profile.wasm-release.package.kage-core]
+[profile.wasm-release.package.phantom-core]
 opt-level = "z"
 
 [profile.wasm-release.package.zstd-rs]
@@ -63,13 +57,4 @@ opt-level = "z"
 opt-level = 3
 
 [profile.wasm-release.package.walrus-blob-encoder]
-opt-level = 3
-
-[profile.wasm-release.package.fumi-blocks]
-opt-level = 3
-
-[profile.wasm-release.package.fumi-theme-css]
-opt-level = 3
-
-[profile.wasm-release.package.fumi-wxr]
 opt-level = 3

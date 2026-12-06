@@ -1,22 +1,14 @@
-//! Host-provided scoped KV storage bindings (`spooky_host` / `wp_host` WASM imports).
+//! Host-provided scoped KV storage bindings (`spooky_host` WASM imports).
 
 use alloc::string::String;
 use alloc::vec;
 
-#[cfg(all(target_arch = "wasm32", not(feature = "wp-host-imports")))]
+#[cfg(target_arch = "wasm32")]
 #[link(wasm_import_module = "spooky_host")]
 unsafe extern "C" {
-    fn wp_kv_get(key_ptr: u32, key_len: u32, out_ptr: u32, out_cap: u32) -> i32;
-    fn wp_kv_put(key_ptr: u32, key_len: u32, val_ptr: u32, val_len: u32) -> i32;
-    fn wp_kv_delete(key_ptr: u32, key_len: u32) -> i32;
-}
-
-#[cfg(all(target_arch = "wasm32", feature = "wp-host-imports"))]
-#[link(wasm_import_module = "wp_host")]
-unsafe extern "C" {
-    fn wp_kv_get(key_ptr: u32, key_len: u32, out_ptr: u32, out_cap: u32) -> i32;
-    fn wp_kv_put(key_ptr: u32, key_len: u32, val_ptr: u32, val_len: u32) -> i32;
-    fn wp_kv_delete(key_ptr: u32, key_len: u32) -> i32;
+    fn spooky_kv_get(key_ptr: u32, key_len: u32, out_ptr: u32, out_cap: u32) -> i32;
+    fn spooky_kv_put(key_ptr: u32, key_len: u32, val_ptr: u32, val_len: u32) -> i32;
+    fn spooky_kv_delete(key_ptr: u32, key_len: u32) -> i32;
 }
 
 /// Reads a UTF-8 value from the plugin's isolated extension KV namespace.
@@ -26,7 +18,7 @@ pub fn get(key: &str) -> Option<String> {
         let mut stack_buf = [0u8; 1024];
         let k = key.as_bytes();
         let n = unsafe {
-            wp_kv_get(
+            spooky_kv_get(
                 k.as_ptr() as u32,
                 k.len() as u32,
                 stack_buf.as_mut_ptr() as u32,
@@ -44,7 +36,7 @@ pub fn get(key: &str) -> Option<String> {
         }
         let mut heap_buf = vec![0u8; len];
         let n2 = unsafe {
-            wp_kv_get(
+            spooky_kv_get(
                 k.as_ptr() as u32,
                 k.len() as u32,
                 heap_buf.as_mut_ptr() as u32,
@@ -94,7 +86,7 @@ pub fn put(key: &str, value: &str) -> bool {
         let k = key.as_bytes();
         let v = value.as_bytes();
         let rc = unsafe {
-            wp_kv_put(
+            spooky_kv_put(
                 k.as_ptr() as u32,
                 k.len() as u32,
                 v.as_ptr() as u32,
@@ -115,7 +107,7 @@ pub fn delete(key: &str) -> bool {
     #[cfg(target_arch = "wasm32")]
     {
         let k = key.as_bytes();
-        let rc = unsafe { wp_kv_delete(k.as_ptr() as u32, k.len() as u32) };
+        let rc = unsafe { spooky_kv_delete(k.as_ptr() as u32, k.len() as u32) };
         rc == 0
     }
     #[cfg(not(target_arch = "wasm32"))]

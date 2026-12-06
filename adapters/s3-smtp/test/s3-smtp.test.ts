@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { createServer } from "node:net"
 import { Effect } from "effect"
-import { BlobStore, MailPort } from "@spookysh/core/ports"
+import { BlobStore, MailPort } from "@spookysh/phantom/ports"
 import {
   makeS3BlobStoreLayer,
   makeS3SmtpLayer,

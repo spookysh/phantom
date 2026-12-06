@@ -1,0 +1,403 @@
+import { describe, expect, test } from "bun:test"
+import {
+  STARTER_THEMES,
+  compilePostNqlPredicate,
+  compilePostNqlToSql,
+  estimateReadingTime,
+  htmlToPlaintext,
+  markdownToLexical,
+  parseNql,
+  renderLexical,
+  renderMobiledoc,
+  renderThemeTemplate,
+  rewriteLexicalUrls,
+  validateTheme
+} from "../src/index.ts"
+import type { PhantomPostHydrated } from "../src/types.ts"
+
+const samplePost = (overrides: Partial<PhantomPostHydrated> = {}): PhantomPostHydrated => ({
+  id: "post_1",
+  uuid: "uuid_1",
+  title: "Hello Phantom",
+  slug: "hello-phantom",
+  mobiledoc: null,
+  lexical: null,
+  html: "<p>Welcome to <strong>Phantom</strong> CMS.</p>",
+  plaintext: "Welcome to Phantom CMS.",
+  feature_image: "https://cdn.example.test/hero.jpg",
+  feature_image_alt: "Hero",
+  feature_image_caption: null,
+  featured: true,
+  type: "post",
+  status: "published",
+  locale: "en",
+  visibility: "public",
+  email_recipient_filter: "all",
+  custom_excerpt: null,
+  excerpt: "Welcome to Phantom CMS.",
+  codeinjection_head: null,
+  codeinjection_foot: null,
+  custom_template: null,
+  canonical_url: null,
+  newsletter_id: null,
+  email_only: false,
+  tier_ids: [],
+  meta_title: null,
+  meta_description: null,
+  og_image: null,
+  og_title: null,
+  og_description: null,
+  twitter_image: null,
+  twitter_title: null,
+  twitter_description: null,
+  reading_time: 2,
+  url: "https://blog.example.test/hello-phantom/",
+  created_at: "2026-01-10T12:00:00.000Z",
+  updated_at: "2026-01-10T12:00:00.000Z",
+  published_at: "2026-01-15T12:00:00.000Z",
+  tags: [
+    {
+      id: "tag_1",
+      name: "Engineering",
+      slug: "engineering",
+      description: null,
+      feature_image: null,
+      visibility: "public",
+      meta_title: null,
+      meta_description: null,
+      accent_color: null,
+      url: "https://blog.example.test/tag/engineering/"
+    }
+  ],
+  primary_tag: {
+    id: "tag_1",
+    name: "Engineering",
+    slug: "engineering",
+    description: null,
+    feature_image: null,
+    visibility: "public",
+    meta_title: null,
+    meta_description: null,
+    accent_color: null,
+    url: "https://blog.example.test/tag/engineering/"
+  },
+  authors: [
+    {
+      id: "usr_1",
+      name: "Ada Lovelace",
+      slug: "ada",
+      profile_image: null,
+      cover_image: null,
+      bio: "Pioneer",
+      website: null,
+      location: null,
+      url: "https://blog.example.test/author/ada/"
+    }
+  ],
+  primary_author: {
+    id: "usr_1",
+    name: "Ada Lovelace",
+    slug: "ada",
+    profile_image: null,
+    cover_image: null,
+    bio: "Pioneer",
+    website: null,
+    location: null,
+    url: "https://blog.example.test/author/ada/"
+  },
+  translation_group_id: null,
+  ...overrides
+})
+
+describe("NQL Parser & Compiler", () => {
+  test("parses AND, OR, NOT, lists, comparisons, and relative dates", () => {
+    const ast = parseNql("tag:engineering+featured:true,status:-draft")
+    expect(ast).toHaveProperty("$or")
+
+    const sqlRes = compilePostNqlToSql("tag:engineering+featured:true+published_at:>='2026-01-01'")
+    expect(sqlRes.sql).toContain("EXISTS (SELECT 1 FROM posts_tags")
+    expect(sqlRes.sql).toContain("p.featured = ?")
+    expect(sqlRes.sql).toContain("p.published_at >= ?")
+    expect(sqlRes.params).toEqual(["engineering", 1, "2026-01-01"])
+
+    const listSql = compilePostNqlToSql("tag:[engineering,news]+slug:-[secret,hidden]")
+    expect(listSql.sql).toContain("target.slug IN (?, ?)")
+    expect(listSql.sql).toContain("p.slug NOT IN (?, ?)")
+    expect(listSql.params).toEqual(["engineering", "news", "secret", "hidden"])
+
+    const relDateAst = parseNql("published_at:<=now-7d")
+    expect(relDateAst).toHaveProperty("published_at")
+  })
+
+  test("evaluates NQL predicates against hydrated posts", () => {
+    const p1 = samplePost()
+    const p2 = samplePost({
+      id: "post_2",
+      slug: "casual-note",
+      featured: false,
+      tags: [],
+      primary_tag: null
+    })
+
+    const pred1 = compilePostNqlPredicate("tag:engineering+featured:true")
+    expect(pred1(p1)).toBe(true)
+    expect(pred1(p2)).toBe(false)
+
+    const pred2 = compilePostNqlPredicate("tag:-engineering,slug:~^hello")
+    expect(pred2(p1)).toBe(true)
+    expect(pred2(p2)).toBe(true)
+
+    const pred3 = compilePostNqlPredicate("-(featured:true)")
+    expect(pred3(p1)).toBe(false)
+    expect(pred3(p2)).toBe(true)
+  })
+})
+
+describe("Lexical & Koenig Renderer", () => {
+  test("renders standard Lexical nodes and all Ghost Koenig cards", async () => {
+    const doc = {
+      root: {
+        type: "root",
+        version: 1,
+        children: [
+          {
+            type: "heading",
+            tag: "h2",
+            children: [{ type: "text", text: "Section Title", format: 0 }]
+          },
+          {
+            type: "paragraph",
+            children: [
+              { type: "text", text: "Bold", format: 1 },
+              { type: "text", text: " and ", format: 0 },
+              { type: "text", text: "italic", format: 2 },
+              { type: "text", text: " code", format: 16 },
+              { type: "link", url: "https://spooky.sh", children: [{ type: "text", text: "link", format: 0 }] }
+            ]
+          },
+          {
+            type: "list",
+            listType: "bullet",
+            children: [{ type: "listitem", children: [{ type: "text", text: "Item 1", format: 0 }] }]
+          },
+          { type: "quote", children: [{ type: "text", text: "Wise words", format: 0 }] },
+          { type: "codeblock", language: "ts", code: "const x = 1", caption: "Snippet" },
+          { type: "image", src: "https://cdn.example.test/a.png", alt: "A", caption: "Pic", cardWidth: "wide" },
+          { type: "markdown", markdown: "**MD** _card_" },
+          { type: "html", html: "<div class='raw-widget'>OK</div>" },
+          { type: "callout", calloutEmoji: "💡", calloutText: "Tip!", backgroundColor: "blue" },
+          {
+            type: "bookmark",
+            url: "https://example.org",
+            metadata: { title: "Example", description: "Desc", publisher: "Pub" }
+          },
+          { type: "gallery", images: [{ src: "https://cdn.example.test/1.jpg", alt: "1" }] },
+          { type: "video", src: "https://cdn.example.test/v.mp4", loop: true },
+          { type: "audio", src: "https://cdn.example.test/a.mp3", title: "Episode 1" },
+          { type: "file", src: "https://cdn.example.test/doc.pdf", fileTitle: "Whitepaper" },
+          { type: "button", buttonText: "Click me", buttonUrl: "https://example.org", alignment: "center" },
+          { type: "toggle", heading: "FAQ", content: "<p>Answer</p>" },
+          { type: "header", heading: "Hero", subheading: "Sub", buttonEnabled: true, buttonUrl: "/join/", buttonText: "Join" },
+          { type: "product", productTitle: "Book", productDescription: "Great book", productButtonEnabled: true, productUrl: "/buy/" },
+          { type: "embed", html: "<iframe src='https://example.org/e'></iframe>" },
+          { type: "hr" },
+          { type: "paywall" },
+          { type: "signup", header: "Newsletter", buttonText: "Go" },
+          { type: "cta", html: "<p>Try now</p>", showButton: true, buttonUrl: "/start/", buttonText: "Start" }
+        ]
+      }
+    }
+
+    const res = await renderLexical(JSON.stringify(doc), { siteUrl: "https://blog.example.test" })
+    expect(res.errors).toEqual([])
+    expect(res.html).toContain('<h2 id="section-title">Section Title</h2>')
+    expect(res.html).toContain("<strong>Bold</strong>")
+    expect(res.html).toContain("<em>italic</em>")
+    expect(res.html).toContain("<code> code</code>")
+    expect(res.html).toContain('href="https://spooky.sh"')
+    expect(res.html).toContain("<ul><li>Item 1</li></ul>")
+    expect(res.html).toContain("<blockquote>Wise words</blockquote>")
+    expect(res.html).toContain("kg-code-card")
+    expect(res.html).toContain("kg-image-card kg-width-wide")
+    expect(res.html).toContain("<strong>MD</strong> <em>card</em>")
+    expect(res.html).toContain("<div class='raw-widget'>OK</div>")
+    expect(res.html).toContain("kg-callout-card-blue")
+    expect(res.html).toContain("kg-bookmark-card")
+    expect(res.html).toContain("kg-gallery-card")
+    expect(res.html).toContain("kg-video-card")
+    expect(res.html).toContain("kg-audio-card")
+    expect(res.html).toContain("kg-file-card")
+    expect(res.html).toContain("kg-button-card")
+    expect(res.html).toContain("kg-toggle-card")
+    expect(res.html).toContain("kg-header-card")
+    expect(res.html).toContain("kg-product-card")
+    expect(res.html).toContain("kg-embed-card")
+    expect(res.html).toContain("<hr>")
+    expect(res.html).toContain("<!--members-only-->")
+    expect(res.html).toContain("kg-signup-card")
+    expect(res.html).toContain("kg-cta-card")
+  })
+
+  test("supports markdown->Lexical, html->plaintext, Mobiledoc, and URL rewriting", async () => {
+    const lex = markdownToLexical("# Heading\n\nParagraph text.\n\n```js\nconsole.log(1)\n```")
+    const rendered = await renderLexical(lex)
+    expect(rendered.html).toContain("<h1 id=\"heading\">Heading</h1>")
+    expect(rendered.html).toContain("<p>Paragraph text.</p>")
+    expect(htmlToPlaintext(rendered.html)).toContain("Paragraph text.")
+    expect(estimateReadingTime("word ".repeat(600))).toBe(3)
+
+    const mobHtml = renderMobiledoc(
+      JSON.stringify({
+        version: "0.3.1",
+        cards: [["html", { html: "<p>From mobiledoc</p>" }]],
+        sections: [[10, 0]]
+      })
+    )
+    expect(mobHtml).toContain("From mobiledoc")
+
+    const rewritten = rewriteLexicalUrls(
+      JSON.stringify({ root: { type: "root", children: [{ type: "image", src: "https://old.test/a.png" }] } }),
+      "https://old.test",
+      "https://new.test"
+    )
+    expect(rewritten.count).toBe(1)
+    expect(rewritten.result).toContain("https://new.test/a.png")
+  })
+})
+
+describe("GScan Validation & Handlebars Starter Themes", () => {
+  test("validates all 4 built-in starter themes cleanly and catches errors/deprecations", () => {
+    expect(STARTER_THEMES.map((t) => t.name)).toEqual(["Source", "Casper", "Edition", "Headline"])
+    for (const theme of STARTER_THEMES) {
+      const report = validateTheme(theme.files)
+      expect(report.valid).toBe(true)
+      expect(report.errors).toEqual([])
+      expect(report.templates).toContain("index.hbs")
+      expect(report.templates).toContain("post.hbs")
+    }
+
+    const broken = validateTheme({
+      "index.hbs": "{{#if unclosed}}<div>{{@blog.title}}</div>"
+    })
+    expect(broken.valid).toBe(false)
+    expect(broken.errors.some((e) => e.file === "package.json")).toBe(true)
+    expect(broken.errors.some((e) => e.file === "post.hbs")).toBe(true)
+    expect(broken.errors.some((e) => e.code === "GS005-TPL-SYNTAX")).toBe(true)
+    expect(broken.warnings.some((w) => w.code === "GS001-DEPR-BLOG")).toBe(true)
+  })
+
+  test("renders Handlebars templates with layout inheritance, partials, and Ghost helpers", () => {
+    const post = samplePost()
+    const site = {
+      title: "Phantom Gazette",
+      description: "Clean-room editorial engine",
+      url: "https://blog.example.test",
+      logo: null,
+      icon: null,
+      cover_image: null,
+      accent_color: "#ff1a75",
+      locale: "en",
+      timezone: "Etc/UTC",
+      navigation: [{ label: "Home", url: "/" }],
+      secondary_navigation: [{ label: "RSS", url: "/rss/" }],
+      twitter: null,
+      facebook: null
+    }
+
+    for (const starter of STARTER_THEMES) {
+      const html = renderThemeTemplate(starter.files, "index.hbs", {
+        site,
+        contexts: ["home", "index"],
+        metaTitle: site.title,
+        ghostHeadHtml: "<!--head-marker-->",
+        ghostFootHtml: "<!--foot-marker-->",
+        posts: [post],
+        allPosts: [post],
+        pagination: { page: 1, prev: null, next: 2, pages: 2, total: 15, limit: 12 }
+      })
+      expect(html).toContain("<!DOCTYPE html>")
+      expect(html).toContain("Phantom Gazette")
+      expect(html).toContain("Hello Phantom")
+      expect(html).toContain("<!--head-marker-->")
+      expect(html).toContain("<!--foot-marker-->")
+      expect(html).toContain("home-template")
+      expect(html).toContain("/assets/css/screen.css")
+      expect(html).toContain("Older Posts")
+    }
+
+    // Verify {{#get}}, {{#has}}, {{#is}}, {{encode}}, {{plural}}
+    const customFiles = {
+      "default.hbs": "<html><body>{{{body}}}</body></html>",
+      "index.hbs": `{{!< default}}{{#is "home"}}HOME{{/is}}|{{#get "posts" filter="tag:engineering" limit="5"}}{{#foreach posts}}{{#has tag="engineering"}}{{title}}:{{encode url}}:{{plural 2 singular="% post" plural="% posts"}}{{/has}}{{/foreach}}{{/get}}`
+    }
+    const customHtml = renderThemeTemplate(customFiles, "index.hbs", {
+      site,
+      contexts: ["home"],
+      metaTitle: "Test",
+      ghostHeadHtml: "",
+      ghostFootHtml: "",
+      posts: [post],
+      allPosts: [post]
+    })
+    expect(customHtml).toContain("HOME|Hello Phantom:")
+    expect(customHtml).toContain("2 posts")
+  })
+
+  test("renders starter themes under strict edge CSP with globalThis.Function disabled (zero eval)", () => {
+    const post = samplePost()
+    const site = {
+      title: "Strict CSP Site",
+      description: "Zero eval or new Function",
+      url: "https://csp.example.test",
+      logo: null,
+      icon: null,
+      cover_image: null,
+      accent_color: "#8b5cf6",
+      locale: "en",
+      timezone: "Etc/UTC",
+      navigation: [{ label: "Home", url: "/" }],
+      secondary_navigation: [],
+      twitter: null,
+      facebook: null
+    }
+
+    const OriginalFunction = globalThis.Function
+    globalThis.Function = (() => {
+      throw new EvalError("Code generation from strings disallowed for this context")
+    }) as unknown as FunctionConstructor
+
+    try {
+      for (const starter of STARTER_THEMES) {
+        // Bust AST cache with unique template comment so parsing + execution both run under CSP trap
+        const files = {
+          ...starter.files,
+          "index.hbs": `${starter.files["index.hbs"]}\n{{!-- csp-check-${starter.name} --}}`
+        }
+        const homeHtml = renderThemeTemplate(files, "index.hbs", {
+          site,
+          contexts: ["home", "index"],
+          metaTitle: site.title,
+          ghostHeadHtml: "<!--csp-head-->",
+          ghostFootHtml: "<!--csp-foot-->",
+          posts: [post],
+          allPosts: [post]
+        })
+        expect(homeHtml).toContain("Strict CSP Site")
+        expect(homeHtml).toContain("Hello Phantom")
+
+        const postHtml = renderThemeTemplate(files, "post.hbs", {
+          site,
+          contexts: ["post"],
+          metaTitle: post.title,
+          ghostHeadHtml: "<!--csp-head-->",
+          ghostFootHtml: "<!--csp-foot-->",
+          post,
+          allPosts: [post]
+        })
+        expect(postHtml).toContain("Hello Phantom")
+      }
+    } finally {
+      globalThis.Function = OriginalFunction
+    }
+  })
+})

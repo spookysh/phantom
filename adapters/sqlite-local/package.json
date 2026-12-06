@@ -11,7 +11,7 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@spookysh/core": "workspace:*",
+    "@spookysh/phantom": "workspace:*",
     "effect": "4.2.0"
   },
   "devDependencies": {

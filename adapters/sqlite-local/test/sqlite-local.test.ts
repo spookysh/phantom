@@ -14,9 +14,8 @@ import {
   RevisionStore,
   RouteLifecycleHook,
   SearchPort,
-  SubscriberPort,
   TextColumnCodec
-} from "@spookysh/core/ports"
+} from "@spookysh/phantom/ports"
 import { makeSqliteLocalLayer, type LocalMailOutboxEntry } from "../src/index.ts"
 
 const tempDir = mkdtempSync(join(tmpdir(), "spooky-sqlite-local-test-"))
@@ -25,7 +24,7 @@ afterAll(() => {
 })
 
 describe("@spookysh/adapter-sqlite-local", () => {
-  test("exercises SqlClient + all 11 @spookysh/core/ports on a single SQLite file & local FS", async () => {
+  test("exercises SqlClient + all 10 @spookysh/phantom/ports on a single SQLite file & local FS", async () => {
     const outbox: Array<LocalMailOutboxEntry> = []
     const layer = makeSqliteLocalLayer({
       dbPath: join(tempDir, "site.db"),
@@ -114,21 +113,7 @@ describe("@spookysh/adapter-sqlite-local", () => {
         const postComments = yield* comments.listForPost("p-1")
         const modQueue = yield* comments.listGlobalModeration({ limit: 10 })
 
-        // 7. SubscriberPort
-        const subs = yield* SubscriberPort
-        const sub = yield* subs.create({
-          login: "ada",
-          email: "ada@example.com",
-          displayName: "Ada Lovelace",
-          passwordHash: "$wp$2y$10$demo",
-          roles: ["administrator"],
-          meta: { locale: "en_US" }
-        })
-        const foundSub = yield* subs.findByEmailOrLogin("ADA@example.com")
-        const updatedSub = yield* subs.update(sub.id, { displayName: "Ada Byron" })
-        const subList = yield* subs.list({ role: "administrator", limit: 10 })
-
-        // 8. AudiencePort
+        // 7. AudiencePort
         const audience = yield* AudiencePort
         const member = yield* audience.upsert({
           email: "reader@example.com",
@@ -175,9 +160,6 @@ describe("@spookysh/adapter-sqlite-local", () => {
           c1Status: c1Approved.status,
           postCommentsCount: postComments.length,
           approvedCount: modQueue.counts.approved,
-          foundSubLogin: foundSub?.login,
-          updatedSubName: updatedSub.displayName,
-          subTotal: subList.total,
           memberId: member.id,
           foundMemberStatus: foundMember?.status,
           audienceTotal: audienceList.total,
@@ -203,9 +185,6 @@ describe("@spookysh/adapter-sqlite-local", () => {
     expect(summary.c1Status).toBe("approved")
     expect(summary.postCommentsCount).toBe(1)
     expect(summary.approvedCount).toBe(1)
-    expect(summary.foundSubLogin).toBe("ada")
-    expect(summary.updatedSubName).toBe("Ada Byron")
-    expect(summary.subTotal).toBe(1)
     expect(summary.foundMemberStatus).toBe("paid")
     expect(summary.audienceTotal).toBe(1)
     expect(summary.extKeys).toEqual(["submission:1", "submission:2"])

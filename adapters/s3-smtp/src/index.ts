@@ -1,5 +1,5 @@
 import { Layer } from "effect"
-import type { BlobStore, MailPort } from "@spookysh/core/ports"
+import type { BlobStore, MailPort } from "@spookysh/phantom/ports"
 import { makeS3BlobStoreLayer, type S3BlobStoreConfig } from "./s3-blob-store.ts"
 import {
   makeSmtpMailPortLayer,

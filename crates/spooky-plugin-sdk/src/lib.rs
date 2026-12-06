@@ -1,8 +1,8 @@
-//! Zero-dependency `#![no_std]` + `alloc` Tier-1 WASM Plugin SDK for Spooky CMS (`kage` & `fumi`).
+//! Zero-dependency `#![no_std]` + `alloc` Tier-1 WASM Plugin SDK for Spooky Phantom.
 //!
-//! Implement `SpookyPlugin` (or its alias `WpPlugin`) on a unit struct and invoke
+//! Implement `SpookyPlugin` on a unit struct and invoke
 //! `export_plugin!(MyPlugin);` to export the canonical ABI v1 entrypoints
-//! (`wp_abi_version`, `wp_alloc`, `wp_dealloc`, `wp_filter_utf8`, `wp_dispatch`).
+//! (`spooky_abi_version`, `spooky_alloc`, `spooky_dealloc`, `spooky_filter_utf8`, `spooky_dispatch`).
 
 #![no_std]
 
@@ -17,24 +17,19 @@ use alloc::string::String;
 use core::slice;
 
 pub const SPOOKY_PLUGIN_ABI_VERSION: u32 = 1;
-pub const WP_PLUGIN_ABI_VERSION: u32 = SPOOKY_PLUGIN_ABI_VERSION;
 
-/// Trait implemented by Tier-1 Spooky CMS WASM plugins (compatible with both `kage` and `fumi`).
-pub trait WpPlugin {
-    /// Filters UTF-8 HTML/content (`the_content`, `kage:post_html`, `render.pageHtml`).
+/// Trait implemented by Tier-1 Spooky Phantom WASM plugins.
+pub trait SpookyPlugin {
+    /// Filters UTF-8 HTML/content (`phantom:post_html`, `phantom:head_foot`, `phantom:webhook_payload`).
     fn filter(_hook: &str, input: &str, _ctx_json: &str) -> String {
         String::from(input)
     }
 
-    /// Dispatches structured JSON requests (`shortcode`, `render_block`, `rest`, `admin_render`, `admin_action`).
+    /// Dispatches structured JSON requests (`admin_render`, `admin_action`, `rest`).
     fn dispatch(_req_json: &str) -> String {
         String::from("null")
     }
 }
-
-/// Engine-neutral trait alias for `WpPlugin`.
-pub trait SpookyPlugin: WpPlugin {}
-impl<T: WpPlugin> SpookyPlugin for T {}
 
 /// Allocates `len` bytes in linear memory for host-to-guest copies.
 pub fn sdk_alloc(len: u32) -> u32 {
@@ -87,27 +82,27 @@ pub fn pack_utf8_result(s: String) -> u64 {
     ((ptr as u64) << 32) | (len as u64)
 }
 
-/// Exports the canonical Spooky CMS Tier-1 WASM Plugin ABI v1 C symbols for `P: WpPlugin`.
+/// Exports the canonical Spooky Phantom Tier-1 WASM Plugin ABI v1 C symbols for `P: SpookyPlugin`.
 #[macro_export]
 macro_rules! export_plugin {
     ($plugin:ty) => {
         #[unsafe(no_mangle)]
-        pub extern "C" fn wp_abi_version() -> u32 {
-            $crate::WP_PLUGIN_ABI_VERSION
+        pub extern "C" fn spooky_abi_version() -> u32 {
+            $crate::SPOOKY_PLUGIN_ABI_VERSION
         }
 
         #[unsafe(no_mangle)]
-        pub extern "C" fn wp_alloc(len: u32) -> u32 {
+        pub extern "C" fn spooky_alloc(len: u32) -> u32 {
             $crate::sdk_alloc(len)
         }
 
         #[unsafe(no_mangle)]
-        pub extern "C" fn wp_dealloc(ptr: u32, len: u32) {
+        pub extern "C" fn spooky_dealloc(ptr: u32, len: u32) {
             $crate::sdk_dealloc(ptr, len);
         }
 
         #[unsafe(no_mangle)]
-        pub extern "C" fn wp_filter_utf8(
+        pub extern "C" fn spooky_filter_utf8(
             hook_ptr: u32,
             hook_len: u32,
             in_ptr: u32,
@@ -118,14 +113,14 @@ macro_rules! export_plugin {
             let hook = unsafe { $crate::read_utf8(hook_ptr, hook_len) };
             let input = unsafe { $crate::read_utf8(in_ptr, in_len) };
             let ctx = unsafe { $crate::read_utf8(ctx_ptr, ctx_len) };
-            let out = <$plugin as $crate::WpPlugin>::filter(hook, input, ctx);
+            let out = <$plugin as $crate::SpookyPlugin>::filter(hook, input, ctx);
             $crate::pack_utf8_result(out)
         }
 
         #[unsafe(no_mangle)]
-        pub extern "C" fn wp_dispatch(req_ptr: u32, req_len: u32) -> u64 {
+        pub extern "C" fn spooky_dispatch(req_ptr: u32, req_len: u32) -> u64 {
             let req = unsafe { $crate::read_utf8(req_ptr, req_len) };
-            let out = <$plugin as $crate::WpPlugin>::dispatch(req);
+            let out = <$plugin as $crate::SpookyPlugin>::dispatch(req);
             $crate::pack_utf8_result(out)
         }
     };

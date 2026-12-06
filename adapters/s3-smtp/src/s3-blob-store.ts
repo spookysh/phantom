@@ -1,5 +1,5 @@
 import { Effect, Layer } from "effect"
-import { BlobStore, PortError } from "@spookysh/core/ports"
+import { BlobStore, PortError } from "@spookysh/phantom/ports"
 import { signAwsV4Request, type AwsV4Credentials } from "./sigv4.ts"
 
 export interface S3BlobStoreConfig {

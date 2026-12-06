@@ -1,18 +1,13 @@
-import { existsSync } from "node:fs"
 import { mkdir } from "node:fs/promises"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { dirname, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
 import { Effect } from "effect"
 import { makeSqliteLocalLayer } from "@spookysh/adapter-sqlite-local"
-import type { EngineKind } from "@spookysh/core/cms"
-import { BlobStore } from "@spookysh/core/ports"
-import { createFumiHandler } from "@spookysh/fumi"
-import { createKageHandler } from "@spookysh/kage"
+import { createPhantomHandler } from "@spookysh/phantom"
+import { BlobStore } from "@spookysh/phantom/ports"
 import { defaultMediaDirForDb, makeStandaloneSqliteLayer } from "./bun-sqlite-layer.ts"
 
 export interface StandaloneConfig {
-  readonly engine: EngineKind
   readonly port: number
   readonly host: string
   readonly dbPath: string
@@ -23,28 +18,25 @@ export interface StandaloneConfig {
   readonly adminEmail: string
   readonly adminPassword: string
   readonly adminName: string
-  readonly adminDistDir?: string
   readonly mailWebhookUrl?: string
 }
 
-export const CLI_HELP_TEXT = `spooky-cms — Self-hosted Spooky CMS server (Apache-2.0)
+export const CLI_HELP_TEXT = `spooky-phantom — Self-hosted Spooky Phantom server (Apache-2.0)
 
 Usage:
-  spooky-cms [options]
+  spooky-phantom [options]
 
 Options:
-  --engine <kage|fumi>     Engine to run: kage (Ghost 6.80 compat) or fumi (WordPress 7.1.5 compat) [default: kage]
   --port <number>          HTTP listen port [default: 3000]
   --host <address>         HTTP listen host [default: 0.0.0.0]
   --db <path>              SQLite database file path (or :memory:) [default: ./data/spooky.db]
   --media-dir <path>       Directory for uploaded media blobs [default: <db-dir>/media]
   --site-url <url>         Public site URL [default: http://localhost:<port>]
   --site-id <id>           Site identifier [default: standalone]
-  --title <title>          Initial site title [default: Spooky CMS]
+  --title <title>          Initial site title [default: Phantom Publication]
   --admin-email <email>    Initial admin email [default: admin@localhost.test]
   --admin-password <pass>  Initial admin password [default: spooky-admin-dev]
   --admin-name <name>      Initial admin display name [default: Site Owner]
-  --admin-dist <path>      Optional path to built @spookysh/fumi-admin dist directory
   -h, --help               Show this help message
 `
 
@@ -53,28 +45,22 @@ export const parseCliArgs = (
   env: Record<string, string | undefined> = process.env
 ): { readonly help: boolean; readonly config: StandaloneConfig } => {
   let help = false
-  let engineRaw = env.SPOOKY_ENGINE ?? "kage"
   let portRaw = env.PORT ?? "3000"
   let host = env.HOST ?? "0.0.0.0"
   let dbPath = env.SPOOKY_DB ?? "./data/spooky.db"
   let mediaDir = env.SPOOKY_MEDIA_DIR ?? ""
   let siteUrl = env.SPOOKY_SITE_URL ?? ""
   let siteId = env.SPOOKY_SITE_ID ?? "standalone"
-  let title = env.SPOOKY_SITE_TITLE ?? "Spooky CMS"
+  let title = env.SPOOKY_SITE_TITLE ?? "Phantom Publication"
   let adminEmail = env.SPOOKY_ADMIN_EMAIL ?? "admin@localhost.test"
   let adminPassword = env.SPOOKY_ADMIN_PASSWORD ?? "spooky-admin-dev"
   let adminName = env.SPOOKY_ADMIN_NAME ?? "Site Owner"
-  let adminDistDir = env.SPOOKY_ADMIN_DIST
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     const next = () => argv[++i] ?? ""
     if (arg === "-h" || arg === "--help") {
       help = true
-    } else if (arg === "--engine") {
-      engineRaw = next()
-    } else if (arg.startsWith("--engine=")) {
-      engineRaw = arg.slice("--engine=".length)
     } else if (arg === "--port") {
       portRaw = next()
     } else if (arg.startsWith("--port=")) {
@@ -115,16 +101,9 @@ export const parseCliArgs = (
       adminName = next()
     } else if (arg.startsWith("--admin-name=")) {
       adminName = arg.slice("--admin-name=".length)
-    } else if (arg === "--admin-dist") {
-      adminDistDir = next()
-    } else if (arg.startsWith("--admin-dist=")) {
-      adminDistDir = arg.slice("--admin-dist=".length)
     }
   }
 
-  if (engineRaw !== "kage" && engineRaw !== "fumi") {
-    throw new Error(`Invalid --engine '${engineRaw}'. Expected 'kage' or 'fumi'.`)
-  }
   const port = Number.parseInt(portRaw, 10)
   if (!Number.isFinite(port) || port < 0 || port > 65535) {
     throw new Error(`Invalid --port '${portRaw}'.`)
@@ -136,7 +115,6 @@ export const parseCliArgs = (
   return {
     help,
     config: {
-      engine: engineRaw,
       port,
       host,
       dbPath,
@@ -147,16 +125,9 @@ export const parseCliArgs = (
       adminEmail,
       adminPassword,
       adminName,
-      adminDistDir,
       mailWebhookUrl: env.SPOOKY_MAIL_WEBHOOK_URL
     }
   }
-}
-
-const resolveDefaultFumiAdminDist = (): string | undefined => {
-  const here = dirname(fileURLToPath(import.meta.url))
-  const candidate = resolve(here, "../../../packages/fumi/admin/dist")
-  return existsSync(candidate) ? candidate : undefined
 }
 
 export interface StandaloneInstance {
@@ -191,27 +162,15 @@ export const createStandaloneHandler = async (config: StandaloneConfig): Promise
         publicMediaUrlPrefix: `${config.siteUrl}/content/media`
       })
 
-  const engineHandler =
-    config.engine === "kage"
-      ? createKageHandler({
-          siteId: config.siteId,
-          siteUrl: config.siteUrl,
-          title: config.title,
-          adminEmail: config.adminEmail,
-          adminPassword: config.adminPassword,
-          adminName: config.adminName,
-          layer: runtimeLayer
-        })
-      : createFumiHandler({
-          siteId: config.siteId,
-          siteUrl: config.siteUrl,
-          title: config.title,
-          adminEmail: config.adminEmail,
-          adminPassword: config.adminPassword,
-          adminName: config.adminName,
-          adminDistDir: config.adminDistDir ?? resolveDefaultFumiAdminDist(),
-          layer: runtimeLayer
-        })
+  const engineHandler = createPhantomHandler({
+    siteId: config.siteId,
+    siteUrl: config.siteUrl,
+    title: config.title,
+    adminEmail: config.adminEmail,
+    adminPassword: config.adminPassword,
+    adminName: config.adminName,
+    layer: runtimeLayer
+  })
 
   const fetchHandler = async (request: Request): Promise<Response> => {
     const url = new URL(request.url)
@@ -219,7 +178,6 @@ export const createStandaloneHandler = async (config: StandaloneConfig): Promise
     if (url.pathname === "/healthz") {
       return Response.json({
         ok: true,
-        engine: config.engine,
         siteId: config.siteId,
         siteUrl: config.siteUrl
       })

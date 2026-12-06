@@ -1,0 +1,17 @@
+[package]
+name = "phantom-lexical"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Ghost 6.80-compatible Lexical & Mobiledoc HTML renderer and HTML-to-Lexical converter for Phantom"
+
+[lib]
+name = "phantom_lexical"
+crate-type = ["rlib"]
+
+[dependencies]
+spooky-simd = { path = "../spooky-simd" }
+spooky-json = { path = "../spooky-json" }
+spooky-html = { path = "../spooky-html" }
+spooky-markdown = { path = "../spooky-markdown" }
+phantom-koenig = { path = "../phantom-koenig" }

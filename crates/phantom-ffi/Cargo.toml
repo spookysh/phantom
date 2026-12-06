@@ -1,0 +1,15 @@
+[package]
+name = "phantom-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Panic-safe C ABI and Apple native (iOS/iPadOS/macOS) FFI adapter for phantom-core"
+
+[lib]
+name = "phantom_ffi"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+phantom-core = { path = "../phantom-core" }
+spooky-html = { path = "../spooky-html" }
+spooky-json = { path = "../spooky-json" }

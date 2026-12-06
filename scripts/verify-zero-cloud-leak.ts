@@ -53,7 +53,7 @@ interface PatternRule {
   readonly regex: RegExp
 }
 
-const CLOUD_PACKAGE_AND_TYPE_RULES: ReadonlyArray<PatternRule> = [
+const CLOUD_PKG_AND_TYPE_RULES: ReadonlyArray<PatternRule> = [
   { label: "@cloudflare/*", regex: /@cloudflare\/[a-z0-9._-]+/i },
   { label: "wrangler", regex: /\bwrangler\b/i },
   { label: "@effect/sql-sqlite-do", regex: /@effect\/sql-sqlite-do/i },
@@ -73,19 +73,16 @@ const CLOUD_PACKAGE_AND_TYPE_RULES: ReadonlyArray<PatternRule> = [
 
 const PROPRIETARY_TOKEN_RULES: ReadonlyArray<PatternRule> = [
   "SiteDO",
-  "KageSiteDO",
-  "FumiSiteDO",
+  "PhantomSiteDO",
   "SearchIndexDO",
   "PostCommentsDO",
   "CommentsIndexDO",
-  "SubscribersDO",
   "AudienceDO",
   "EmailDispatchDO",
   "ExtensionDataDO",
   "OverwatchDO",
   "TENANTS_KV",
   "SPRPK1",
-  "WPRPK1",
   "toast_blob",
   "toast-blob",
   "1_048_576",
@@ -152,7 +149,7 @@ function walk(dir: string): void {
     const lines = content.split(/\r?\n/)
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i] ?? ""
-      for (const rule of CLOUD_PACKAGE_AND_TYPE_RULES) {
+      for (const rule of CLOUD_PKG_AND_TYPE_RULES) {
         if (rule.regex.test(line)) {
           violations.push({
             file: rel,

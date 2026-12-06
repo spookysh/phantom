@@ -21,10 +21,8 @@ import {
   type SearchDocument,
   type SearchHit,
   SearchPort,
-  SubscriberPort,
-  type SubscriberRecord,
   TextColumnCodec
-} from "@spookysh/core/ports"
+} from "@spookysh/phantom/ports"
 
 export interface StandaloneSqliteLayerOptions {
   readonly dbPath: string
@@ -47,7 +45,6 @@ export interface StandaloneRuntimeResources {
     | KvStore
     | SearchPort
     | CommentPort
-    | SubscriberPort
     | AudiencePort
     | ExtensionStoragePort
     | MailPort
@@ -155,17 +152,6 @@ const initLocalPortTables = (db: Database): void => {
     );
     CREATE INDEX IF NOT EXISTS idx_spooky_comments_post
       ON spooky_comments(post_id, created_at ASC);
-
-    CREATE TABLE IF NOT EXISTS spooky_subscribers (
-      id TEXT PRIMARY KEY,
-      login TEXT NOT NULL UNIQUE,
-      email TEXT NOT NULL UNIQUE,
-      display_name TEXT NOT NULL,
-      password_hash TEXT NOT NULL,
-      roles_json TEXT NOT NULL,
-      meta_json TEXT NOT NULL,
-      created_at TEXT NOT NULL
-    );
 
     CREATE TABLE IF NOT EXISTS spooky_audience_members (
       id TEXT PRIMARY KEY,
@@ -709,108 +695,6 @@ export const makeStandaloneSqliteLayer = (
       })
   })
 
-  const rowToSubscriber = (r: Record<string, unknown>): SubscriberRecord => ({
-    id: String(r.id),
-    login: String(r.login),
-    email: String(r.email),
-    displayName: String(r.display_name),
-    passwordHash: String(r.password_hash),
-    roles: JSON.parse(String(r.roles_json || "[]")) as ReadonlyArray<string>,
-    meta: JSON.parse(String(r.meta_json || "{}")) as Record<string, string>,
-    createdAt: String(r.created_at)
-  })
-
-  const subscriberPortLayer = Layer.succeed(SubscriberPort, {
-    findByEmailOrLogin: (identifier) =>
-      Effect.try({
-        try: () => {
-          const row = db
-            .query(`SELECT * FROM spooky_subscribers WHERE lower(email) = lower(?) OR lower(login) = lower(?) LIMIT 1`)
-            .get(identifier, identifier)
-          return row ? rowToSubscriber(row) : null
-        },
-        catch: (e) => new PortError({ kind: "IO_ERROR", message: String(e) })
-      }),
-    getById: (id) =>
-      Effect.try({
-        try: () => {
-          const row = db.query(`SELECT * FROM spooky_subscribers WHERE id = ? LIMIT 1`).get(id)
-          return row ? rowToSubscriber(row) : null
-        },
-        catch: (e) => new PortError({ kind: "IO_ERROR", message: String(e) })
-      }),
-    create: (input) =>
-      Effect.try({
-        try: () => {
-          const id = crypto.randomUUID()
-          const createdAt = new Date().toISOString()
-          db.query(
-            `INSERT INTO spooky_subscribers
-             (id, login, email, display_name, password_hash, roles_json, meta_json, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-          ).run(
-            id,
-            input.login,
-            input.email,
-            input.displayName,
-            input.passwordHash,
-            JSON.stringify(input.roles),
-            JSON.stringify(input.meta),
-            createdAt
-          )
-          return { ...input, id, createdAt }
-        },
-        catch: (e) => new PortError({ kind: "CONFLICT", message: String(e) })
-      }),
-    update: (id, patch) =>
-      Effect.try({
-        try: () => {
-          const existing = db.query(`SELECT * FROM spooky_subscribers WHERE id = ? LIMIT 1`).get(id)
-          if (!existing) throw new PortError({ kind: "NOT_FOUND", message: `Subscriber ${id} not found` })
-          const cur = rowToSubscriber(existing)
-          const next: SubscriberRecord = {
-            ...cur,
-            ...patch,
-            id: cur.id,
-            createdAt: cur.createdAt
-          }
-          db.query(
-            `UPDATE spooky_subscribers
-             SET login = ?, email = ?, display_name = ?, password_hash = ?, roles_json = ?, meta_json = ?
-             WHERE id = ?`
-          ).run(
-            next.login,
-            next.email,
-            next.displayName,
-            next.passwordHash,
-            JSON.stringify(next.roles),
-            JSON.stringify(next.meta),
-            id
-          )
-          return next
-        },
-        catch: (e) => (e instanceof PortError ? e : new PortError({ kind: "IO_ERROR", message: String(e) }))
-      }),
-    list: (opts) =>
-      Effect.try({
-        try: () => {
-          const offset = opts.cursor ? Number.parseInt(opts.cursor, 10) || 0 : 0
-          const all = db
-            .query(`SELECT * FROM spooky_subscribers ORDER BY created_at DESC`)
-            .all()
-            .map(rowToSubscriber)
-          const filtered = opts.role ? all.filter((s) => s.roles.includes(opts.role!)) : all
-          const items = filtered.slice(offset, offset + opts.limit)
-          return {
-            items,
-            total: filtered.length,
-            nextCursor: offset + items.length < filtered.length ? String(offset + items.length) : null
-          }
-        },
-        catch: (e) => new PortError({ kind: "IO_ERROR", message: String(e) })
-      })
-  })
-
   const rowToMember = (r: Record<string, unknown>): AudienceMemberRecord => ({
     id: String(r.id),
     email: String(r.email),
@@ -1012,7 +896,6 @@ export const makeStandaloneSqliteLayer = (
     kvStoreLayer,
     searchPortLayer,
     commentPortLayer,
-    subscriberPortLayer,
     audiencePortLayer,
     extensionStorageLayer,
     mailPortLayer,

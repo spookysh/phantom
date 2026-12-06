@@ -11,9 +11,8 @@ import {
   RevisionStore,
   RouteLifecycleHook,
   SearchPort,
-  SubscriberPort,
   TextColumnCodec
-} from "@spookysh/core/ports"
+} from "@spookysh/phantom/ports"
 import {
   createStandaloneHandler,
   makeStandaloneSqliteLayer,
@@ -21,31 +20,29 @@ import {
   startStandaloneServer
 } from "../src/index.ts"
 
-describe("spooky-cms standalone CLI & runtime", () => {
-  test("parses CLI arguments for kage and fumi engines", () => {
-    const kage = parseCliArgs(
-      ["--engine", "kage", "--port", "4010", "--db", "/tmp/kage.db", "--site-url", "https://blog.example.com"],
+describe("spooky-phantom standalone CLI & runtime", () => {
+  test("parses CLI arguments cleanly", () => {
+    const parsed = parseCliArgs(
+      ["--port", "4010", "--db", "/tmp/phantom.db", "--site-url", "https://blog.example.com"],
       {}
     )
-    expect(kage.help).toBe(false)
-    expect(kage.config.engine).toBe("kage")
-    expect(kage.config.port).toBe(4010)
-    expect(kage.config.dbPath).toBe("/tmp/kage.db")
-    expect(kage.config.siteUrl).toBe("https://blog.example.com")
+    expect(parsed.help).toBe(false)
+    expect(parsed.config.port).toBe(4010)
+    expect(parsed.config.dbPath).toBe("/tmp/phantom.db")
+    expect(parsed.config.siteUrl).toBe("https://blog.example.com")
 
-    const fumi = parseCliArgs(["--engine=fumi", "--port=4020", "--db=:memory:"], {})
-    expect(fumi.config.engine).toBe("fumi")
-    expect(fumi.config.port).toBe(4020)
-    expect(fumi.config.dbPath).toBe(":memory:")
-    expect(fumi.config.mediaDir).toBe(":memory:")
+    const mem = parseCliArgs(["--port=4020", "--db=:memory:"], {})
+    expect(mem.config.port).toBe(4020)
+    expect(mem.config.dbPath).toBe(":memory:")
+    expect(mem.config.mediaDir).toBe(":memory:")
 
     const help = parseCliArgs(["--help"], {})
     expect(help.help).toBe(true)
 
-    expect(() => parseCliArgs(["--engine", "invalid"], {})).toThrow(/Invalid --engine/)
+    expect(() => parseCliArgs(["--port", "invalid"], {})).toThrow(/Invalid --port/)
   })
 
-  test("standalone SQLite layer implements SqlClient and all @spookysh/core/ports", async () => {
+  test("standalone SQLite layer implements SqlClient and all @spookysh/phantom/ports", async () => {
     const routesObserved: Array<number> = []
     const runtime = makeStandaloneSqliteLayer({
       dbPath: ":memory:",
@@ -120,17 +117,6 @@ describe("spooky-cms standalone CLI & runtime", () => {
           const approved = yield* comments.moderate(createdComment.id, "approved")
           const postComments = yield* comments.listForPost("p1")
 
-          const subscribers = yield* SubscriberPort
-          const sub = yield* subscribers.create({
-            login: "bob",
-            email: "bob@example.com",
-            displayName: "Bob",
-            passwordHash: "hash",
-            roles: ["subscriber"],
-            meta: {}
-          })
-          const foundSub = yield* subscribers.findByEmailOrLogin("bob@example.com")
-
           const audience = yield* AudiencePort
           const member = yield* audience.upsert({ email: "reader@example.com", name: "Reader", status: "free" })
           const membersList = yield* audience.list({ limit: 10 })
@@ -161,7 +147,6 @@ describe("spooky-cms standalone CLI & runtime", () => {
             hitCount: hits.length,
             commentStatus: approved.status,
             postCommentCount: postComments.length,
-            subEmail: foundSub?.email,
             memberId: member.id,
             membersTotal: membersList.total,
             extText: extVal ? new TextDecoder().decode(extVal) : null,
@@ -181,7 +166,6 @@ describe("spooky-cms standalone CLI & runtime", () => {
       expect(result.hitCount).toBe(1)
       expect(result.commentStatus).toBe("approved")
       expect(result.postCommentCount).toBe(1)
-      expect(result.subEmail).toBe("bob@example.com")
       expect(result.membersTotal).toBe(1)
       expect(result.extText).toBe("SEO")
       expect(result.extKeys).toEqual(["meta:title"])
@@ -192,18 +176,18 @@ describe("spooky-cms standalone CLI & runtime", () => {
     }
   })
 
-  test("serves live Kage (Ghost 6.80-compatible) HTTP routes via standalone handler", async () => {
+  test("serves live Phantom (Ghost 6.80-compatible) HTTP routes via standalone handler", async () => {
     const { config } = parseCliArgs(
-      ["--engine", "kage", "--port", "0", "--db", ":memory:", "--site-url", "http://localhost:4321", "--title", "Kage Standalone"],
+      ["--port", "0", "--db", ":memory:", "--site-url", "http://localhost:4321", "--title", "Phantom Standalone"],
       {}
     )
     const instance = await createStandaloneHandler(config)
     try {
       const healthRes = await instance.fetch(new Request("http://localhost:4321/healthz"))
       expect(healthRes.status).toBe(200)
-      const health = (await healthRes.json()) as { ok: boolean; engine: string }
+      const health = (await healthRes.json()) as { ok: boolean; siteId: string }
       expect(health.ok).toBe(true)
-      expect(health.engine).toBe("kage")
+      expect(health.siteId).toBe("standalone")
 
       const homeRes = await instance.fetch(new Request("http://localhost:4321/"))
       expect(homeRes.status).toBe(200)
@@ -224,34 +208,24 @@ describe("spooky-cms standalone CLI & runtime", () => {
     }
   })
 
-  test("serves live Fumi (WordPress 7.1.5-compatible) HTTP server via startStandaloneServer", async () => {
+  test("serves live Phantom HTTP server via startStandaloneServer", async () => {
     const { config } = parseCliArgs(
-      ["--engine", "fumi", "--port", "0", "--db", ":memory:", "--title", "Fumi Standalone"],
+      ["--port", "0", "--db", ":memory:", "--title", "Phantom Live Server"],
       {}
     )
     const server = await startStandaloneServer(config)
     try {
       const healthRes = await fetch(`${server.url}/healthz`)
       expect(healthRes.status).toBe(200)
-      const health = (await healthRes.json()) as { ok: boolean; engine: string }
+      const health = (await healthRes.json()) as { ok: boolean }
       expect(health.ok).toBe(true)
-      expect(health.engine).toBe("fumi")
 
-      const discoveryRes = await fetch(`${server.url}/wp-json/`)
-      expect(discoveryRes.status).toBe(200)
-      const discovery = (await discoveryRes.json()) as { namespaces: ReadonlyArray<string> }
-      expect(discovery.namespaces).toContain("wp/v2")
+      const homeRes = await fetch(`${server.url}/`)
+      expect(homeRes.status).toBe(200)
+      expect(await homeRes.text()).toContain("Phantom Live Server")
 
-      const postsRes = await fetch(`${server.url}/wp-json/wp/v2/posts`)
-      expect(postsRes.status).toBe(200)
-      expect(Array.isArray(await postsRes.json())).toBe(true)
-
-      const adminRes = await fetch(`${server.url}/wp-admin/`)
+      const adminRes = await fetch(`${server.url}/ghost/`)
       expect(adminRes.status).toBe(200)
-      expect(adminRes.headers.get("content-type")).toContain("text/html")
-
-      const loginRes = await fetch(`${server.url}/wp-login.php`)
-      expect(loginRes.status).toBe(200)
     } finally {
       await server.stop()
     }

@@ -14,16 +14,14 @@ import {
   RevisionStore,
   RouteLifecycleHook,
   SearchPort,
-  SubscriberPort,
   TextColumnCodec,
   type AudienceMemberRecord,
   type CanonicalComment,
   type CommentModerationStatus,
   type RevisionEntry,
   type SearchDocument,
-  type SearchHit,
-  type SubscriberRecord
-} from "@spookysh/core/ports"
+  type SearchHit
+} from "@spookysh/phantom/ports"
 import {
   makeBunSqliteClientLayer,
   type BunSqliteClientConfig
@@ -655,127 +653,7 @@ export const SqliteCommentPortLive: Layer.Layer<CommentPort, PortError, SqlClien
     })
   )
 
-// ---- 7. SqliteSubscriberPortLive ----
-
-interface SubscriberRow {
-  readonly id: string
-  readonly login: string
-  readonly email: string
-  readonly display_name: string
-  readonly password_hash: string
-  readonly roles_json: string
-  readonly meta_json: string
-  readonly created_at: string
-}
-
-function mapSubscriberRow(r: SubscriberRow): SubscriberRecord {
-  return {
-    id: r.id,
-    login: r.login,
-    email: r.email,
-    displayName: r.display_name,
-    passwordHash: r.password_hash,
-    roles: JSON.parse(r.roles_json) as ReadonlyArray<string>,
-    meta: JSON.parse(r.meta_json) as Record<string, string>,
-    createdAt: r.created_at
-  }
-}
-
-export const SqliteSubscriberPortLive: Layer.Layer<SubscriberPort, PortError, SqlClient.SqlClient> =
-  Layer.effect(
-    SubscriberPort,
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient
-      yield* sql.unsafe(`
-        CREATE TABLE IF NOT EXISTS spooky_subscribers (
-          id TEXT PRIMARY KEY,
-          login TEXT NOT NULL UNIQUE,
-          email TEXT NOT NULL UNIQUE,
-          display_name TEXT NOT NULL,
-          password_hash TEXT NOT NULL,
-          roles_json TEXT NOT NULL,
-          meta_json TEXT NOT NULL,
-          created_at TEXT NOT NULL
-        );
-      `).pipe(Effect.mapError((e) => mapSqlError(e, "init spooky_subscribers")))
-
-      return {
-        findByEmailOrLogin: (identifier) =>
-          sql<SubscriberRow>`
-            SELECT * FROM spooky_subscribers
-            WHERE LOWER(email) = LOWER(${identifier}) OR LOWER(login) = LOWER(${identifier})
-            LIMIT 1
-          `.pipe(
-            Effect.map((rows) => (rows[0] ? mapSubscriberRow(rows[0]) : null)),
-            Effect.mapError((e) => mapSqlError(e, "SubscriberPort.findByEmailOrLogin"))
-          ),
-        getById: (id) =>
-          sql<SubscriberRow>`SELECT * FROM spooky_subscribers WHERE id = ${id} LIMIT 1`.pipe(
-            Effect.map((rows) => (rows[0] ? mapSubscriberRow(rows[0]) : null)),
-            Effect.mapError((e) => mapSqlError(e, "SubscriberPort.getById"))
-          ),
-        create: (input) =>
-          Effect.gen(function* () {
-            const id = randomUUID()
-            const createdAt = new Date().toISOString()
-            yield* sql`
-              INSERT INTO spooky_subscribers
-                (id, login, email, display_name, password_hash, roles_json, meta_json, created_at)
-              VALUES
-                (${id}, ${input.login}, ${input.email}, ${input.displayName}, ${input.passwordHash}, ${JSON.stringify(input.roles)}, ${JSON.stringify(input.meta)}, ${createdAt})
-            `.pipe(Effect.mapError((e) => mapSqlError(e, "SubscriberPort.create")))
-            return { ...input, id, createdAt }
-          }),
-        update: (id, patch) =>
-          Effect.gen(function* () {
-            const existingRows = yield* sql<SubscriberRow>`
-              SELECT * FROM spooky_subscribers WHERE id = ${id} LIMIT 1
-            `.pipe(Effect.mapError((e) => mapSqlError(e, "SubscriberPort.updateLookup")))
-            const existingRow = existingRows[0]
-            if (!existingRow) {
-              return yield* new PortError({ kind: "NOT_FOUND", message: `Subscriber ${id} not found` })
-            }
-            const existing = mapSubscriberRow(existingRow)
-            const merged: SubscriberRecord = {
-              ...existing,
-              ...patch,
-              id: existing.id,
-              createdAt: existing.createdAt
-            }
-            yield* sql`
-              UPDATE spooky_subscribers
-              SET login = ${merged.login},
-                  email = ${merged.email},
-                  display_name = ${merged.displayName},
-                  password_hash = ${merged.passwordHash},
-                  roles_json = ${JSON.stringify(merged.roles)},
-                  meta_json = ${JSON.stringify(merged.meta)}
-              WHERE id = ${id}
-            `.pipe(Effect.mapError((e) => mapSqlError(e, "SubscriberPort.update")))
-            return merged
-          }),
-        list: (opts) =>
-          Effect.gen(function* () {
-            const allRows = yield* sql<SubscriberRow>`
-              SELECT * FROM spooky_subscribers ORDER BY created_at DESC, id DESC
-            `.pipe(Effect.mapError((e) => mapSqlError(e, "SubscriberPort.list")))
-            const mapped = allRows.map(mapSubscriberRow)
-            const filtered = opts.role ? mapped.filter((s) => s.roles.includes(opts.role!)) : mapped
-            const offset = opts.cursor ? Number(opts.cursor) : 0
-            const start = Number.isFinite(offset) && offset >= 0 ? offset : 0
-            const items = filtered.slice(start, start + opts.limit)
-            const nextCursor = start + items.length < filtered.length ? String(start + items.length) : null
-            return {
-              items,
-              total: filtered.length,
-              nextCursor
-            }
-          })
-      }
-    })
-  )
-
-// ---- 8. SqliteAudiencePortLive ----
+// ---- 7. SqliteAudiencePortLive ----
 
 interface AudienceRow {
   readonly id: string
@@ -1027,7 +905,7 @@ export interface SqliteLocalOptions {
 
 /**
  * Composes a complete self-hosted single-node Effect v4 Layer providing `SqlClient.SqlClient`
- * and ALL 11 `@spookysh/core/ports` services backed by a single SQLite file + local filesystem.
+ * and all 10 `@spookysh/phantom/ports` services backed by a single SQLite file + local filesystem.
  */
 export function makeSqliteLocalLayer(opts: SqliteLocalOptions) {
   const sqlLayer = makeBunSqliteClientLayer({
@@ -1041,7 +919,6 @@ export function makeSqliteLocalLayer(opts: SqliteLocalOptions) {
     SqliteKvStoreLive,
     SqliteFts5SearchPortLive,
     SqliteCommentPortLive,
-    SqliteSubscriberPortLive,
     SqliteAudiencePortLive,
     SqliteExtensionStoragePortLive
   ).pipe(Layer.provideMerge(sqlLayer))

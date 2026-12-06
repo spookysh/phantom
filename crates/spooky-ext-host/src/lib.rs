@@ -1,11 +1,11 @@
 //! Fuel-metered, memory-capped, capability-gated pure-Rust `wasmi` sandbox host
-//! for Spooky CMS Tier-1 WASM plugins (`kage` & `fumi`).
+//! for Spooky Phantom Tier-1 WASM plugins.
 //!
 //! Compiles identically to native targets and `wasm32-unknown-unknown`.
 //! Features:
 //! - Deterministic instruction fuel metering (`<= 5_000_000`)
 //! - Strict linear memory cap (`<= 64` WASM pages / 4 MiB)
-//! - Scoped KV host imports on both `spooky_host` and `wp_host` modules
+//! - Scoped KV host imports on the `spooky_host` module
 //! - Optional Ed25519 public-key signature verification (`verify_ed25519_signature`)
 //! - 16-slot compiled `wasmi::Module` LRU cache keyed by SHA-256 of the binary
 
@@ -468,22 +468,20 @@ fn host_kv_delete(
 fn build_linker(engine: &Engine) -> Result<Linker<HostState>, String> {
     let mut linker = Linker::<HostState>::new(engine);
 
-    for module_name in ["spooky_host", "wp_host"] {
-        for get_name in ["wp_kv_get", "kv_get"] {
-            linker
-                .func_wrap(module_name, get_name, host_kv_get)
-                .map_err(|e| format!("Failed to register {module_name}::{get_name}: {e}"))?;
-        }
-        for put_name in ["wp_kv_put", "kv_put"] {
-            linker
-                .func_wrap(module_name, put_name, host_kv_put)
-                .map_err(|e| format!("Failed to register {module_name}::{put_name}: {e}"))?;
-        }
-        for del_name in ["wp_kv_delete", "kv_delete"] {
-            linker
-                .func_wrap(module_name, del_name, host_kv_delete)
-                .map_err(|e| format!("Failed to register {module_name}::{del_name}: {e}"))?;
-        }
+    for get_name in ["spooky_kv_get", "kv_get"] {
+        linker
+            .func_wrap("spooky_host", get_name, host_kv_get)
+            .map_err(|e| format!("Failed to register spooky_host::{get_name}: {e}"))?;
+    }
+    for put_name in ["spooky_kv_put", "kv_put"] {
+        linker
+            .func_wrap("spooky_host", put_name, host_kv_put)
+            .map_err(|e| format!("Failed to register spooky_host::{put_name}: {e}"))?;
+    }
+    for del_name in ["spooky_kv_delete", "kv_delete"] {
+        linker
+            .func_wrap("spooky_host", del_name, host_kv_delete)
+            .map_err(|e| format!("Failed to register spooky_host::{del_name}: {e}"))?;
     }
 
     Ok(linker)
@@ -494,14 +492,14 @@ fn check_allowed_imports(module: &Module) -> Result<Vec<String>, String> {
     for imp in module.imports() {
         let mod_name = imp.module();
         let field_name = imp.name();
-        let allowed = matches!(mod_name, "spooky_host" | "wp_host")
+        let allowed = mod_name == "spooky_host"
             && matches!(
                 field_name,
-                "wp_kv_get" | "wp_kv_put" | "wp_kv_delete" | "kv_get" | "kv_put" | "kv_delete"
+                "spooky_kv_get" | "spooky_kv_put" | "spooky_kv_delete" | "kv_get" | "kv_put" | "kv_delete"
             );
         if !allowed {
             return Err(format!(
-                "Disallowed WASM import `{mod_name}::{field_name}` (only `spooky_host`/`wp_host` KV imports allowed)"
+                "Disallowed WASM import `{mod_name}::{field_name}` (only `spooky_host` KV imports allowed)"
             ));
         }
         imports.push(format!("{mod_name}::{field_name}"));
@@ -521,9 +519,9 @@ fn write_guest_bytes(
     let len = u32::try_from(bytes.len()).map_err(|_| String::from("Input exceeds u32 length"))?;
     let ptr = alloc_fn
         .call(&mut *store, len)
-        .map_err(|e| format!("Guest wp_alloc failed: {e}"))?;
+        .map_err(|e| format!("Guest spooky_alloc failed: {e}"))?;
     if ptr == 0 {
-        return Err(String::from("Guest wp_alloc returned null pointer"));
+        return Err(String::from("Guest spooky_alloc returned null pointer"));
     }
     let start = ptr as usize;
     let end = start
@@ -531,7 +529,7 @@ fn write_guest_bytes(
         .ok_or_else(|| String::from("Guest memory pointer overflow"))?;
     let mem_mut = memory.data_mut(&mut *store);
     if end > mem_mut.len() {
-        return Err(String::from("Guest wp_alloc returned out-of-bounds slice"));
+        return Err(String::from("Guest spooky_alloc returned out-of-bounds slice"));
     }
     mem_mut[start..end].copy_from_slice(bytes);
     Ok((ptr, len))
@@ -584,23 +582,23 @@ pub fn validate_plugin_wasm(wasm_bytes: &[u8]) -> Result<ValidationInfo, String>
     for exp in module.exports() {
         match exp.name() {
             "memory" => has_memory = true,
-            "wp_abi_version" => has_abi = true,
-            "wp_alloc" => has_alloc = true,
-            "wp_dealloc" => has_dealloc = true,
-            "wp_filter_utf8" => has_filter = true,
-            "wp_dispatch" => has_dispatch = true,
+            "spooky_abi_version" => has_abi = true,
+            "spooky_alloc" => has_alloc = true,
+            "spooky_dealloc" => has_dealloc = true,
+            "spooky_filter_utf8" => has_filter = true,
+            "spooky_dispatch" => has_dispatch = true,
             _ => {}
         }
     }
 
     if !has_memory || !has_abi || !has_alloc || !has_dealloc {
         return Err(String::from(
-            "WASM plugin must export `memory`, `wp_abi_version`, `wp_alloc`, and `wp_dealloc`",
+            "WASM plugin must export `memory`, `spooky_abi_version`, `spooky_alloc`, and `spooky_dealloc`",
         ));
     }
     if !has_filter && !has_dispatch {
         return Err(String::from(
-            "WASM plugin must export at least one of `wp_filter_utf8` or `wp_dispatch`",
+            "WASM plugin must export at least one of `spooky_filter_utf8` or `spooky_dispatch`",
         ));
     }
 
@@ -628,11 +626,11 @@ pub fn validate_plugin_wasm(wasm_bytes: &[u8]) -> Result<ValidationInfo, String>
         .instantiate_and_start(&mut store, &module)
         .map_err(|e| format!("Plugin instantiation failed: {e}"))?;
     let abi_fn = instance
-        .get_typed_func::<(), u32>(&store, "wp_abi_version")
-        .map_err(|e| format!("Invalid wp_abi_version signature: {e}"))?;
+        .get_typed_func::<(), u32>(&store, "spooky_abi_version")
+        .map_err(|e| format!("Invalid spooky_abi_version signature: {e}"))?;
     let abi_version = abi_fn
         .call(&mut store, ())
-        .map_err(|e| format!("wp_abi_version trapped: {e}"))?;
+        .map_err(|e| format!("spooky_abi_version trapped: {e}"))?;
     if abi_version != EXPECTED_ABI_VERSION {
         return Err(format!(
             "Unsupported plugin ABI version {abi_version} (expected {EXPECTED_ABI_VERSION})"
@@ -647,7 +645,7 @@ pub fn validate_plugin_wasm(wasm_bytes: &[u8]) -> Result<ValidationInfo, String>
     })
 }
 
-/// Runs `wp_filter_utf8(hook, input, ctx_json)` inside a fuel-metered `wasmi` sandbox.
+/// Runs `spooky_filter_utf8(hook, input, ctx_json)` inside a fuel-metered `wasmi` sandbox.
 pub fn run_filter(
     wasm_bytes: &[u8],
     hook: &str,
@@ -687,14 +685,14 @@ pub fn run_filter(
         .get_memory(&store, "memory")
         .ok_or_else(|| String::from("Plugin missing exported memory"))?;
     let alloc_fn = instance
-        .get_typed_func::<u32, u32>(&store, "wp_alloc")
-        .map_err(|e| format!("Missing wp_alloc: {e}"))?;
+        .get_typed_func::<u32, u32>(&store, "spooky_alloc")
+        .map_err(|e| format!("Missing spooky_alloc: {e}"))?;
     let dealloc_fn = instance
-        .get_typed_func::<(u32, u32), ()>(&store, "wp_dealloc")
-        .map_err(|e| format!("Missing wp_dealloc: {e}"))?;
+        .get_typed_func::<(u32, u32), ()>(&store, "spooky_dealloc")
+        .map_err(|e| format!("Missing spooky_dealloc: {e}"))?;
     let filter_fn = instance
-        .get_typed_func::<(u32, u32, u32, u32, u32, u32), u64>(&store, "wp_filter_utf8")
-        .map_err(|e| format!("Missing wp_filter_utf8: {e}"))?;
+        .get_typed_func::<(u32, u32, u32, u32, u32, u32), u64>(&store, "spooky_filter_utf8")
+        .map_err(|e| format!("Missing spooky_filter_utf8: {e}"))?;
 
     let (hook_ptr, hook_len) = write_guest_bytes(&mut store, &memory, &alloc_fn, hook.as_bytes())?;
     let (in_ptr, in_len) = write_guest_bytes(&mut store, &memory, &alloc_fn, input.as_bytes())?;
@@ -706,7 +704,7 @@ pub fn run_filter(
             &mut store,
             (hook_ptr, hook_len, in_ptr, in_len, ctx_ptr, ctx_len),
         )
-        .map_err(|e| format!("Plugin wp_filter_utf8 trapped: {e}"))?;
+        .map_err(|e| format!("Plugin spooky_filter_utf8 trapped: {e}"))?;
 
     let _ = dealloc_fn.call(&mut store, (hook_ptr, hook_len));
     let _ = dealloc_fn.call(&mut store, (in_ptr, in_len));
@@ -724,7 +722,7 @@ pub fn run_filter(
     })
 }
 
-/// Runs `wp_dispatch(req_json)` inside a fuel-metered `wasmi` sandbox.
+/// Runs `spooky_dispatch(req_json)` inside a fuel-metered `wasmi` sandbox.
 pub fn run_dispatch(
     wasm_bytes: &[u8],
     req_json: &str,
@@ -762,20 +760,20 @@ pub fn run_dispatch(
         .get_memory(&store, "memory")
         .ok_or_else(|| String::from("Plugin missing exported memory"))?;
     let alloc_fn = instance
-        .get_typed_func::<u32, u32>(&store, "wp_alloc")
-        .map_err(|e| format!("Missing wp_alloc: {e}"))?;
+        .get_typed_func::<u32, u32>(&store, "spooky_alloc")
+        .map_err(|e| format!("Missing spooky_alloc: {e}"))?;
     let dealloc_fn = instance
-        .get_typed_func::<(u32, u32), ()>(&store, "wp_dealloc")
-        .map_err(|e| format!("Missing wp_dealloc: {e}"))?;
+        .get_typed_func::<(u32, u32), ()>(&store, "spooky_dealloc")
+        .map_err(|e| format!("Missing spooky_dealloc: {e}"))?;
     let dispatch_fn = instance
-        .get_typed_func::<(u32, u32), u64>(&store, "wp_dispatch")
-        .map_err(|e| format!("Missing wp_dispatch: {e}"))?;
+        .get_typed_func::<(u32, u32), u64>(&store, "spooky_dispatch")
+        .map_err(|e| format!("Missing spooky_dispatch: {e}"))?;
 
     let (req_ptr, req_len) =
         write_guest_bytes(&mut store, &memory, &alloc_fn, req_json.as_bytes())?;
     let packed = dispatch_fn
         .call(&mut store, (req_ptr, req_len))
-        .map_err(|e| format!("Plugin wp_dispatch trapped: {e}"))?;
+        .map_err(|e| format!("Plugin spooky_dispatch trapped: {e}"))?;
     let _ = dealloc_fn.call(&mut store, (req_ptr, req_len));
 
     let output = read_and_free_packed_result(&mut store, &memory, &dealloc_fn, packed)?;
@@ -815,7 +813,7 @@ mod tests {
         out.extend_from_slice(payload);
     }
 
-    /// Minimal ABI v1 WASM plugin with an infinite loop in `wp_dispatch`.
+    /// Minimal ABI v1 WASM plugin with an infinite loop in `spooky_dispatch`.
     fn infinite_loop_guest_wasm() -> Vec<u8> {
         let mut w = Vec::new();
         w.extend_from_slice(b"\0asm\x01\x00\x00\x00");
@@ -839,10 +837,10 @@ mod tests {
             exps.push(idx);
         };
         add_exp("memory", 0x02, 0);
-        add_exp("wp_abi_version", 0x00, 0);
-        add_exp("wp_alloc", 0x00, 1);
-        add_exp("wp_dealloc", 0x00, 2);
-        add_exp("wp_dispatch", 0x00, 3);
+        add_exp("spooky_abi_version", 0x00, 0);
+        add_exp("spooky_alloc", 0x00, 1);
+        add_exp("spooky_dealloc", 0x00, 2);
+        add_exp("spooky_dispatch", 0x00, 3);
         push_section(&mut w, 7, &exps);
 
         let mut code = vec![4];
@@ -859,18 +857,18 @@ mod tests {
         w
     }
 
-    /// Minimal ABI v1 WASM plugin that imports `{import_mod}::wp_kv_put`, writes `"k" -> "v"`,
-    /// and returns `"ok"` from `wp_dispatch`. `salt_byte` distinguishes unique binaries for LRU tests.
-    fn kv_echo_guest_wasm(import_mod: &str, salt_byte: u8) -> Vec<u8> {
+    /// Minimal ABI v1 WASM plugin that imports `spooky_host::{kv_field}`, writes `"k" -> "v"`,
+    /// and returns `"ok"` from `spooky_dispatch`. `salt_byte` distinguishes unique binaries for LRU tests.
+    fn kv_echo_guest_wasm(kv_field: &str, salt_byte: u8) -> Vec<u8> {
         let mut w = Vec::new();
         w.extend_from_slice(b"\0asm\x01\x00\x00\x00");
 
         // Types:
-        // 0: (i32, i32, i32, i32) -> i32  (wp_kv_put)
-        // 1: () -> i32                    (wp_abi_version)
-        // 2: (i32) -> i32                 (wp_alloc)
-        // 3: (i32, i32) -> ()             (wp_dealloc)
-        // 4: (i32, i32) -> i64            (wp_dispatch)
+        // 0: (i32, i32, i32, i32) -> i32  (spooky_kv_put)
+        // 1: () -> i32                    (spooky_abi_version)
+        // 2: (i32) -> i32                 (spooky_alloc)
+        // 3: (i32, i32) -> ()             (spooky_dealloc)
+        // 4: (i32, i32) -> i64            (spooky_dispatch)
         let types: &[u8] = &[
             5,
             0x60, 4, 0x7f, 0x7f, 0x7f, 0x7f, 1, 0x7f,
@@ -881,13 +879,13 @@ mod tests {
         ];
         push_section(&mut w, 1, types);
 
-        // Import section (id=2): func 0 = {import_mod}::wp_kv_put (type 0)
+        // Import section (id=2): func 0 = spooky_host::{kv_field} (type 0)
+        let import_mod = "spooky_host";
         let mut imp = vec![1];
         imp.push(import_mod.len() as u8);
         imp.extend_from_slice(import_mod.as_bytes());
-        let field = b"wp_kv_put";
-        imp.push(field.len() as u8);
-        imp.extend_from_slice(field);
+        imp.push(kv_field.len() as u8);
+        imp.extend_from_slice(kv_field.as_bytes());
         imp.push(0x00);
         imp.push(0x00);
         push_section(&mut w, 2, &imp);
@@ -906,22 +904,22 @@ mod tests {
             exps.push(idx);
         };
         add_exp("memory", 0x02, 0);
-        add_exp("wp_abi_version", 0x00, 1);
-        add_exp("wp_alloc", 0x00, 2);
-        add_exp("wp_dealloc", 0x00, 3);
-        add_exp("wp_dispatch", 0x00, 4);
+        add_exp("spooky_abi_version", 0x00, 1);
+        add_exp("spooky_alloc", 0x00, 2);
+        add_exp("spooky_dealloc", 0x00, 3);
+        add_exp("spooky_dispatch", 0x00, 4);
         push_section(&mut w, 7, &exps);
 
         // Code section (id=10)
         // Data segment writes at offset 16: "k", offset 20: "v", offset 24: "ok", offset 32: [salt_byte]
         let mut code = vec![4];
-        // func 1: wp_abi_version -> 1
+        // func 1: spooky_abi_version -> 1
         let f1: &[u8] = &[0, 0x41, 0x01, 0x0b];
-        // func 2: wp_alloc -> 1024
+        // func 2: spooky_alloc -> 1024
         let f2: &[u8] = &[0, 0x41, 0x80, 0x08, 0x0b];
-        // func 3: wp_dealloc -> nop
+        // func 3: spooky_dealloc -> nop
         let f3: &[u8] = &[0, 0x0b];
-        // func 4: wp_dispatch -> call 0 (16, 1, 20, 1); drop; return (24 << 32) | 2
+        // func 4: spooky_dispatch -> call 0 (16, 1, 20, 1); drop; return (24 << 32) | 2
         let packed: i64 = (24i64 << 32) | 2i64;
         let mut f4 = vec![
             0, // 0 locals
@@ -929,7 +927,7 @@ mod tests {
             0x41, 1,  // key_len = 1
             0x41, 20, // val_ptr = 20
             0x41, 1,  // val_len = 1
-            0x10, 0,  // call wp_kv_put
+            0x10, 0,  // call spooky_kv_put
             0x1a,     // drop
             0x42,     // i64.const
         ];
@@ -1012,11 +1010,11 @@ mod tests {
     }
 
     #[test]
-    fn supports_both_spooky_host_and_wp_host_imports_with_kv_gating() {
-        for module_name in ["spooky_host", "wp_host"] {
-            let wasm = kv_echo_guest_wasm(module_name, 0);
+    fn supports_spooky_host_kv_imports_with_kv_gating() {
+        for kv_field in ["spooky_kv_put", "kv_put"] {
+            let wasm = kv_echo_guest_wasm(kv_field, 0);
             let info = validate_plugin_wasm(&wasm).expect("valid plugin");
-            assert_eq!(info.imports, vec![format!("{module_name}::wp_kv_put")]);
+            assert_eq!(info.imports, vec![format!("spooky_host::{kv_field}")]);
 
             // Denied without allow_kv
             let denied = run_dispatch(
@@ -1029,7 +1027,7 @@ mod tests {
                     allow_kv: false,
                 },
             );
-            assert!(denied.is_err(), "{module_name} must trap when allow_kv=false");
+            assert!(denied.is_err(), "{kv_field} must trap when allow_kv=false");
 
             // Allowed with allow_kv=true
             let ok = run_dispatch(
@@ -1061,7 +1059,7 @@ mod tests {
         clear_module_cache();
 
         for i in 0u8..18 {
-            let wasm = kv_echo_guest_wasm("spooky_host", i);
+            let wasm = kv_echo_guest_wasm("spooky_kv_put", i);
             validate_plugin_wasm(&wasm).expect("valid");
         }
         let stats = module_cache_stats();
@@ -1070,7 +1068,7 @@ mod tests {
         assert_eq!(stats.hits, 0);
 
         // Most recently used module (salt 17) must hit the LRU cache
-        let hot = kv_echo_guest_wasm("spooky_host", 17);
+        let hot = kv_echo_guest_wasm("spooky_kv_put", 17);
         validate_plugin_wasm(&hot).expect("hot hit");
         let stats2 = module_cache_stats();
         assert_eq!(stats2.hits, 1);
@@ -1081,7 +1079,7 @@ mod tests {
     fn ed25519_signature_verification_passes_and_rejects_tampering() {
         let signing_key = SigningKey::from_bytes(&[7u8; 32]);
         let verifying_key = signing_key.verifying_key();
-        let payload = kv_echo_guest_wasm("spooky_host", 42);
+        let payload = kv_echo_guest_wasm("spooky_kv_put", 42);
         let signature = signing_key.sign(&payload);
 
         verify_ed25519_signature(verifying_key.as_bytes(), &payload, &signature.to_bytes())

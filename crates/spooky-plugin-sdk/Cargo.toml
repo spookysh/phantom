@@ -3,7 +3,7 @@ name = "spooky-plugin-sdk"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Zero-dependency no_std + alloc Tier-1 WASM Plugin SDK for Spooky CMS with deterministic @effect/ui builders"
+description = "Zero-dependency no_std + alloc Tier-1 WASM Plugin SDK for Spooky Phantom with deterministic @effect/ui builders"
 
 [lib]
 name = "spooky_plugin_sdk"
@@ -11,4 +11,3 @@ path = "src/lib.rs"
 
 [features]
 default = []
-wp-host-imports = []

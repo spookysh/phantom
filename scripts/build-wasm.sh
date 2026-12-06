@@ -58,6 +58,5 @@ build_pkg() {
   gzip -c "$out_dir/${bin_stem}_bg.wasm" | wc -c | awk -v name="$pkg_name" '{printf "%s gzipped .wasm: %.2f KiB\n", name, $1/1024}'
 }
 
-build_pkg "kage-wasm" "kage_wasm" "$ROOT/crates/kage-wasm/pkg" "-O3" "-C target-feature=+simd128" "--enable-simd --enable-bulk-memory --enable-nontrapping-float-to-int"
-build_pkg "fumi-wasm" "fumi_wasm" "$ROOT/crates/fumi-wasm/pkg" "-O3" "-C target-feature=+simd128" "--enable-simd --enable-bulk-memory --enable-nontrapping-float-to-int"
+build_pkg "phantom-wasm" "phantom_wasm" "$ROOT/crates/phantom-wasm/pkg" "-O3" "-C target-feature=+simd128" "--enable-simd --enable-bulk-memory --enable-nontrapping-float-to-int"
 build_pkg "spooky-walrus" "spooky_walrus" "$ROOT/crates/spooky-walrus/pkg" "-Oz" "" "--enable-bulk-memory --enable-nontrapping-float-to-int"

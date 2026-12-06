@@ -1,0 +1,18 @@
+[package]
+name = "phantom-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure, zero-dependency Rust content AST & lifecycle engine for Phantom (Ghost 6.80-compatible)"
+
+[lib]
+name = "phantom_core"
+crate-type = ["rlib"]
+
+[dependencies]
+spooky-simd = { path = "../spooky-simd" }
+spooky-json = { path = "../spooky-json" }
+spooky-html = { path = "../spooky-html" }
+spooky-markdown = { path = "../spooky-markdown" }
+phantom-koenig = { path = "../phantom-koenig" }
+phantom-lexical = { path = "../phantom-lexical" }

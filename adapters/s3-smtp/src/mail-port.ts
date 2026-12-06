@@ -2,7 +2,7 @@ import { createConnection, type Socket } from "node:net"
 import { connect as tlsConnect, type TLSSocket } from "node:tls"
 import { randomUUID } from "node:crypto"
 import { Effect, Layer } from "effect"
-import { MailPort, PortError } from "@spookysh/core/ports"
+import { MailPort, PortError } from "@spookysh/phantom/ports"
 
 export interface WebhookMailPortConfig {
   readonly endpoint: string

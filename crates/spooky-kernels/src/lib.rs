@@ -1,6 +1,6 @@
 //! Feature-gated server and WebAssembly compute kernels for Spooky.
 //!
-//! Excluded from `kage-ffi` so mobile/desktop native builds stay 100% zero-dependency.
+//! Excluded from `phantom-ffi` so mobile/desktop native builds stay 100% zero-dependency.
 
 #[cfg(feature = "bcrypt")]
 pub mod bcrypt;
