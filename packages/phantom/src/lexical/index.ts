@@ -488,14 +488,85 @@ const parseInlineMarkdownToLexical = (
       continue
     }
 
-    // Inline code span: `...`
+    // Inline code span (CommonMark §6.1: supports arbitrary N backticks, e.g. `` ` `` or ```` ``` ````)
     if (ch === "`") {
-      const end = input.indexOf("`", i + 1)
-      if (end !== -1 && end > i + 1) {
+      let tickCount = 1
+      while (i + tickCount < len && input[i + tickCount] === "`") tickCount++
+      const delim = "`".repeat(tickCount)
+      let searchFrom = i + tickCount
+      let foundEnd = -1
+      while (searchFrom < len) {
+        const candidate = input.indexOf(delim, searchFrom)
+        if (candidate === -1) break
+        const prevIsTick = candidate > i + tickCount && input[candidate - 1] === "`"
+        const nextIsTick = candidate + tickCount < len && input[candidate + tickCount] === "`"
+        if (!prevIsTick && !nextIsTick) {
+          foundEnd = candidate
+          break
+        }
+        searchFrom = candidate + 1
+      }
+      if (foundEnd !== -1) {
         flush()
-        nodes.push(makeTextNode(input.slice(i + 1, end), formatMask | FORMAT_CODE))
-        i = end + 1
+        let codeText = input.slice(i + tickCount, foundEnd)
+        // CommonMark §6.1: strip one leading and one trailing space if both present and content isn't all spaces
+        if (
+          codeText.length >= 2 &&
+          codeText.startsWith(" ") &&
+          codeText.endsWith(" ") &&
+          codeText.trim().length > 0
+        ) {
+          codeText = codeText.slice(1, -1)
+        }
+        nodes.push(makeTextNode(codeText, formatMask | FORMAT_CODE))
+        i = foundEnd + tickCount
         continue
+      }
+      // Unclosed backtick run -> emit literally so we don't partially match inside it
+      buf += delim
+      i += tickCount
+      continue
+    }
+
+    // Inline Markdown image: ![alt](url) -> html inline img
+    if (ch === "!" && i + 1 < len && input[i + 1] === "[") {
+      const closeBracket = input.indexOf("]", i + 2)
+      if (closeBracket !== -1 && input[closeBracket + 1] === "(") {
+        const closeParen = input.indexOf(")", closeBracket + 2)
+        if (closeParen !== -1) {
+          const alt = input.slice(i + 2, closeBracket)
+          const rawUrl = input.slice(closeBracket + 2, closeParen).trim()
+          if (rawUrl.length > 0) {
+            flush()
+            nodes.push({
+              type: "image",
+              src: sanitizeHref(rawUrl),
+              alt,
+              version: 1
+            })
+            i = closeParen + 1
+            continue
+          }
+        }
+      }
+    }
+
+    // Autolink: <https://...> or <http://...>
+    if (ch === "<") {
+      const closeAngle = input.indexOf(">", i + 1)
+      if (closeAngle !== -1) {
+        const candidate = input.slice(i + 1, closeAngle)
+        if (/^https?:\/\/[^\s<>]+$/i.test(candidate)) {
+          flush()
+          nodes.push({
+            type: "autolink",
+            url: sanitizeHref(candidate),
+            version: 1,
+            children: [makeTextNode(candidate, formatMask)]
+          })
+          i = closeAngle + 1
+          continue
+        }
       }
     }
 
@@ -720,24 +791,38 @@ export const markdownToLexical = (markdown: string): string => {
       continue
     }
 
-    // 6. Unordered list
+    // 6. Unordered or task list
     if (/^[-*+]\s+/.test(trimmed)) {
       const items: Record<string, unknown>[] = []
       let value = 1
+      let isCheck = false
       while (i < lines.length) {
         const m = /^[-*+]\s+(.*)$/.exec(lines[i]!.trim())
         if (!m) break
-        items.push({
-          type: "listitem",
-          value: value++,
-          version: 1,
-          children: parseInlineMarkdownToLexical(m[1]!.trim())
-        })
+        const content = m[1]!.trim()
+        const taskMatch = /^\[([ xX])\]\s+(.*)$/.exec(content)
+        if (taskMatch) {
+          isCheck = true
+          items.push({
+            type: "listitem",
+            value: value++,
+            checked: taskMatch[1]!.toLowerCase() === "x",
+            version: 1,
+            children: parseInlineMarkdownToLexical(taskMatch[2]!.trim())
+          })
+        } else {
+          items.push({
+            type: "listitem",
+            value: value++,
+            version: 1,
+            children: parseInlineMarkdownToLexical(content)
+          })
+        }
         i++
       }
       children.push({
         type: "list",
-        listType: "bullet",
+        listType: isCheck ? "check" : "bullet",
         tag: "ul",
         start: 1,
         version: 1,

@@ -1088,9 +1088,12 @@ pub fn render_image_card(node: JsonRef<'_, '_>, site_url: &str, out: &mut String
             out.push_str("</a>");
         }
         if !caption.is_empty() {
-            out.push_str("<figcaption>");
-            normalize_linkedom_html(caption, out);
-            out.push_str("</figcaption>");
+            let safe_caption = spooky_html::sanitize_caption_html(caption);
+            if !safe_caption.is_empty() {
+                out.push_str("<figcaption>");
+                normalize_linkedom_html(&safe_caption, out);
+                out.push_str("</figcaption>");
+            }
         }
         out.push_str("</figure>");
     });
@@ -1247,9 +1250,12 @@ pub fn render_gallery_card(node: JsonRef<'_, '_>, site_url: &str, out: &mut Stri
         }
         out.push_str("</div>");
         if !caption.is_empty() {
-            out.push_str("<figcaption>");
-            normalize_linkedom_html(caption, out);
-            out.push_str("</figcaption>");
+            let safe_caption = spooky_html::sanitize_caption_html(caption);
+            if !safe_caption.is_empty() {
+                out.push_str("<figcaption>");
+                normalize_linkedom_html(&safe_caption, out);
+                out.push_str("</figcaption>");
+            }
         }
         out.push_str("</figure>");
     });
@@ -1386,9 +1392,12 @@ pub fn render_bookmark_card(node: JsonRef<'_, '_>, out: &mut String) {
         }
         out.push_str("</a>");
         if !caption.is_empty() {
-            out.push_str("<figcaption>");
-            normalize_linkedom_html(caption, out);
-            out.push_str("</figcaption>");
+            let safe_caption = spooky_html::sanitize_caption_html(caption);
+            if !safe_caption.is_empty() {
+                out.push_str("<figcaption>");
+                normalize_linkedom_html(&safe_caption, out);
+                out.push_str("</figcaption>");
+            }
         }
         out.push_str("</figure>");
     });
@@ -2516,9 +2525,12 @@ pub fn render_video_card(node: JsonRef<'_, '_>, out: &mut String) {
         out.push_str(MUTE_ICON_PATH_D);
         out.push_str("\" />\n                            </svg>\n                        </button>\n                        <input type=\"range\" class=\"kg-video-volume-slider\" max=\"100\" value=\"100\">\n                    </div>\n                </div>\n            </div>\n            ");
         if !caption.is_empty() {
-            out.push_str("<figcaption>");
-            normalize_linkedom_html(caption, out);
-            out.push_str("</figcaption>");
+            let safe_caption = spooky_html::sanitize_caption_html(caption);
+            if !safe_caption.is_empty() {
+                out.push_str("<figcaption>");
+                normalize_linkedom_html(&safe_caption, out);
+                out.push_str("</figcaption>");
+            }
         }
         out.push_str("\n        </figure>");
     });

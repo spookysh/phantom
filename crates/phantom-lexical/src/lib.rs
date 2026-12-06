@@ -205,9 +205,9 @@ pub fn render_mobiledoc(raw: &str) -> String {
                             .and_then(|p| p.get("markdown"))
                             .and_then(|v| v.as_str())
                         {
-                            out.push_str("<p>");
-                            escape_html_basic(md, &mut out);
-                            out.push_str("</p>");
+                            if !md.is_empty() {
+                                render_markdown_into(md, &mut out);
+                            }
                         }
                     }
                     _ => {}
