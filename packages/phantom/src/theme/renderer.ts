@@ -433,6 +433,25 @@ const buildPhantomThemeHelpers = (data: ThemeRenderData): Record<string, HelperF
   return helpers
 }
 
+const themePartialsCache = new WeakMap<Readonly<Record<string, string>>, Record<string, AST.Program>>()
+
+const getCompiledPartials = (
+  themeFiles: Readonly<Record<string, string>>
+): Record<string, AST.Program> => {
+  const cached = themePartialsCache.get(themeFiles)
+  if (cached) return cached
+  const partials = Object.create(null) as Record<string, AST.Program>
+  for (const [filePath, src] of Object.entries(themeFiles)) {
+    const norm = filePath.replace(/^\.?\//, "")
+    if (norm.startsWith("partials/") && norm.endsWith(".hbs")) {
+      const partialName = norm.slice("partials/".length, -".hbs".length)
+      partials[partialName] = parseTemplateSource(src, norm).ast
+    }
+  }
+  themePartialsCache.set(themeFiles, partials)
+  return partials
+}
+
 /**
  * Renders a Ghost-compatible Handlebars template from a theme's file map
  * with full layout inheritance, partials, and helpers using zero `eval` / `new Function`.
@@ -443,15 +462,7 @@ export const renderThemeTemplate = (
   data: ThemeRenderData
 ): string => {
   const helpers = buildPhantomThemeHelpers(data)
-  const partials = Object.create(null) as Record<string, AST.Program>
-
-  for (const [filePath, src] of Object.entries(themeFiles)) {
-    const norm = filePath.replace(/^\.?\//, "")
-    if (norm.startsWith("partials/") && norm.endsWith(".hbs")) {
-      const partialName = norm.slice("partials/".length, -".hbs".length)
-      partials[partialName] = parseTemplateSource(src, norm).ast
-    }
-  }
+  const partials = getCompiledPartials(themeFiles)
 
   const lookup = (name: string): string | undefined =>
     themeFiles[name] ?? themeFiles[`${name}.hbs`] ?? themeFiles[`./${name}`] ?? themeFiles[`./${name}.hbs`]
