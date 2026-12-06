@@ -456,48 +456,336 @@ export const renderMobiledoc = (raw: string): string => {
   }
 }
 
+const makeTextNode = (text: string, format: number): Record<string, unknown> => ({
+  type: "text",
+  text,
+  format,
+  version: 1
+})
+
+const parseInlineMarkdownToLexical = (
+  input: string,
+  formatMask = 0
+): Record<string, unknown>[] => {
+  const nodes: Record<string, unknown>[] = []
+  let buf = ""
+  const flush = () => {
+    if (buf.length > 0) {
+      nodes.push(makeTextNode(buf, formatMask))
+      buf = ""
+    }
+  }
+
+  let i = 0
+  const len = input.length
+  while (i < len) {
+    const ch = input[i]!
+
+    // Backslash escape for common Markdown punctuation
+    if (ch === "\\" && i + 1 < len && /[\\`*_{}[\]()#+\-.!|~]/.test(input[i + 1]!)) {
+      buf += input[i + 1]!
+      i += 2
+      continue
+    }
+
+    // Inline code span: `...`
+    if (ch === "`") {
+      const end = input.indexOf("`", i + 1)
+      if (end !== -1 && end > i + 1) {
+        flush()
+        nodes.push(makeTextNode(input.slice(i + 1, end), formatMask | FORMAT_CODE))
+        i = end + 1
+        continue
+      }
+    }
+
+    // Markdown link: [label](url)
+    if (ch === "[") {
+      let depth = 1
+      let j = i + 1
+      while (j < len && depth > 0) {
+        if (input[j] === "\\") {
+          j += 2
+          continue
+        }
+        if (input[j] === "[") depth++
+        else if (input[j] === "]") depth--
+        j++
+      }
+      if (depth === 0 && input[j] === "(") {
+        const closeParen = input.indexOf(")", j + 1)
+        if (closeParen !== -1) {
+          const label = input.slice(i + 1, j - 1)
+          const rawUrl = input.slice(j + 1, closeParen).trim()
+          if (rawUrl.length > 0) {
+            flush()
+            nodes.push({
+              type: "link",
+              url: sanitizeHref(rawUrl),
+              version: 1,
+              children: parseInlineMarkdownToLexical(label, formatMask)
+            })
+            i = closeParen + 1
+            continue
+          }
+        }
+      }
+    }
+
+    // Bold: **...** or __...__
+    if ((ch === "*" && input[i + 1] === "*") || (ch === "_" && input[i + 1] === "_")) {
+      const delim = input.slice(i, i + 2)
+      const end = input.indexOf(delim, i + 2)
+      if (end !== -1 && end > i + 2) {
+        flush()
+        nodes.push(...parseInlineMarkdownToLexical(input.slice(i + 2, end), formatMask | FORMAT_BOLD))
+        i = end + 2
+        continue
+      }
+    }
+
+    // Strikethrough: ~~...~~
+    if (ch === "~" && input[i + 1] === "~") {
+      const end = input.indexOf("~~", i + 2)
+      if (end !== -1 && end > i + 2) {
+        flush()
+        nodes.push(
+          ...parseInlineMarkdownToLexical(input.slice(i + 2, end), formatMask | FORMAT_STRIKETHROUGH)
+        )
+        i = end + 2
+        continue
+      }
+    }
+
+    // Italic: *...* or word-bounded _..._
+    if (ch === "*" && input[i + 1] !== "*" && input[i + 1] !== " ") {
+      const end = input.indexOf("*", i + 1)
+      if (end !== -1 && end > i + 1 && input[end - 1] !== " ") {
+        flush()
+        nodes.push(...parseInlineMarkdownToLexical(input.slice(i + 1, end), formatMask | FORMAT_ITALIC))
+        i = end + 1
+        continue
+      }
+    }
+    if (
+      ch === "_" &&
+      input[i + 1] !== "_" &&
+      input[i + 1] !== " " &&
+      (i === 0 || !/[A-Za-z0-9]/.test(input[i - 1]!))
+    ) {
+      const end = input.indexOf("_", i + 1)
+      if (
+        end !== -1 &&
+        end > i + 1 &&
+        input[end - 1] !== " " &&
+        (end + 1 === len || !/[A-Za-z0-9]/.test(input[end + 1]!))
+      ) {
+        flush()
+        nodes.push(...parseInlineMarkdownToLexical(input.slice(i + 1, end), formatMask | FORMAT_ITALIC))
+        i = end + 1
+        continue
+      }
+    }
+
+    buf += ch
+    i++
+  }
+
+  flush()
+  return nodes.length > 0 ? nodes : [makeTextNode("", formatMask)]
+}
+
+const isTableSeparatorRow = (line: string): boolean => {
+  const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "")
+  if (!trimmed.includes("-") || !line.includes("|")) return false
+  const cells = trimmed.split("|").map((c) => c.trim())
+  return cells.length > 0 && cells.every((c) => /^:?-{3,}:?$/.test(c))
+}
+
+const splitTableRow = (line: string): string[] =>
+  line
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/\|$/, "")
+    .split("|")
+    .map((c) => c.trim())
+
+const renderInlineHtmlFromLexical = (text: string): string => {
+  const errs: string[] = []
+  return parseInlineMarkdownToLexical(text)
+    .map((n) => renderNode(n as LexicalNode, errs))
+    .join("")
+}
+
+const isBlockBoundary = (line: string, nextLine?: string): boolean => {
+  const t = line.trim()
+  if (!t) return true
+  if (t.startsWith("```")) return true
+  if (/^#{1,6}\s+/.test(t)) return true
+  if (/^(-{3,}|\*{3,}|_{3,})$/.test(t)) return true
+  if (t.startsWith("> ") || t === ">") return true
+  if (/^[-*+]\s+/.test(t)) return true
+  if (/^\d+\.\s+/.test(t)) return true
+  if (t.includes("|") && nextLine !== undefined && isTableSeparatorRow(nextLine)) return true
+  return false
+}
+
 /** Converts Markdown into a Ghost-compatible Lexical JSON document. */
 export const markdownToLexical = (markdown: string): string => {
-  const blocks = markdown.replace(/\r\n/g, "\n").split(/\n{2,}/)
+  const lines = markdown.replace(/\r\n/g, "\n").split("\n")
   const children: Record<string, unknown>[] = []
-  for (const rawBlock of blocks) {
-    const block = rawBlock.trim()
-    if (!block) continue
-    const heading = /^(#{1,6})\s+(.*)$/.exec(block)
+  let i = 0
+
+  while (i < lines.length) {
+    const rawLine = lines[i]!
+    const trimmed = rawLine.trim()
+    if (!trimmed) {
+      i++
+      continue
+    }
+
+    // 1. Fenced code block
+    if (trimmed.startsWith("```")) {
+      const lang = trimmed.slice(3).trim()
+      const codeLines: string[] = []
+      i++
+      while (i < lines.length && !lines[i]!.trim().startsWith("```")) {
+        codeLines.push(lines[i]!)
+        i++
+      }
+      if (i < lines.length) i++ // skip closing fence
+      children.push({
+        type: "codeblock",
+        code: codeLines.join("\n"),
+        language: lang,
+        version: 1
+      })
+      continue
+    }
+
+    // 2. ATX Heading
+    const heading = /^(#{1,6})\s+(.*)$/.exec(trimmed)
     if (heading) {
       children.push({
         type: "heading",
         tag: `h${heading[1]!.length}`,
         version: 1,
-        children: [{ type: "text", text: heading[2]!, format: 0, version: 1 }]
+        children: parseInlineMarkdownToLexical(heading[2]!.trim())
       })
+      i++
       continue
     }
-    if (/^(-{3,}|\*{3,}|_{3,})$/.test(block)) {
+
+    // 3. Horizontal rule
+    if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
       children.push({ type: "horizontalrule", version: 1 })
+      i++
       continue
     }
-    if (block.startsWith("```") && block.endsWith("```")) {
-      const lines = block.split("\n")
-      const lang = lines[0]!.slice(3).trim()
-      const code = lines.slice(1, -1).join("\n")
-      children.push({ type: "codeblock", code, language: lang, version: 1 })
-      continue
-    }
-    if (block.startsWith("> ")) {
+
+    // 4. Blockquote (merge consecutive `>` lines)
+    if (trimmed.startsWith("> ") || trimmed === ">") {
+      const quoteLines: string[] = []
+      while (i < lines.length && (lines[i]!.trim().startsWith("> ") || lines[i]!.trim() === ">")) {
+        quoteLines.push(lines[i]!.trim().replace(/^>\s?/, ""))
+        i++
+      }
       children.push({
         type: "quote",
         version: 1,
-        children: [{ type: "text", text: block.replace(/^>\s?/gm, ""), format: 0, version: 1 }]
+        children: parseInlineMarkdownToLexical(quoteLines.join(" ").trim())
       })
       continue
+    }
+
+    // 5. GFM Pipe Table (header + separator + body rows -> semantic HTML card)
+    if (trimmed.includes("|") && i + 1 < lines.length && isTableSeparatorRow(lines[i + 1]!)) {
+      const headerCells = splitTableRow(trimmed)
+      i += 2
+      const bodyRows: string[][] = []
+      while (i < lines.length && lines[i]!.trim().includes("|") && lines[i]!.trim().length > 0) {
+        bodyRows.push(splitTableRow(lines[i]!))
+        i++
+      }
+      const thead = `<thead><tr>${headerCells.map((c) => `<th>${renderInlineHtmlFromLexical(c)}</th>`).join("")}</tr></thead>`
+      const tbody =
+        bodyRows.length > 0
+          ? `<tbody>${bodyRows.map((row) => `<tr>${row.map((c) => `<td>${renderInlineHtmlFromLexical(c)}</td>`).join("")}</tr>`).join("")}</tbody>`
+          : ""
+      children.push({
+        type: "html",
+        version: 1,
+        html: `<div class="phantom-table-wrap"><table>${thead}${tbody}</table></div>`
+      })
+      continue
+    }
+
+    // 6. Unordered list
+    if (/^[-*+]\s+/.test(trimmed)) {
+      const items: Record<string, unknown>[] = []
+      let value = 1
+      while (i < lines.length) {
+        const m = /^[-*+]\s+(.*)$/.exec(lines[i]!.trim())
+        if (!m) break
+        items.push({
+          type: "listitem",
+          value: value++,
+          version: 1,
+          children: parseInlineMarkdownToLexical(m[1]!.trim())
+        })
+        i++
+      }
+      children.push({
+        type: "list",
+        listType: "bullet",
+        tag: "ul",
+        start: 1,
+        version: 1,
+        children: items
+      })
+      continue
+    }
+
+    // 7. Ordered list
+    if (/^\d+\.\s+/.test(trimmed)) {
+      const items: Record<string, unknown>[] = []
+      let value = 1
+      while (i < lines.length) {
+        const m = /^\d+\.\s+(.*)$/.exec(lines[i]!.trim())
+        if (!m) break
+        items.push({
+          type: "listitem",
+          value: value++,
+          version: 1,
+          children: parseInlineMarkdownToLexical(m[1]!.trim())
+        })
+        i++
+      }
+      children.push({
+        type: "list",
+        listType: "number",
+        tag: "ol",
+        start: 1,
+        version: 1,
+        children: items
+      })
+      continue
+    }
+
+    // 8. Paragraph (merge consecutive plain lines until blank or next block)
+    const paraLines: string[] = [trimmed]
+    i++
+    while (i < lines.length && !isBlockBoundary(lines[i]!, lines[i + 1])) {
+      paraLines.push(lines[i]!.trim())
+      i++
     }
     children.push({
       type: "paragraph",
       version: 1,
-      children: [{ type: "text", text: block, format: 0, version: 1 }]
+      children: parseInlineMarkdownToLexical(paraLines.join(" "))
     })
   }
+
   return JSON.stringify({
     root: {
       type: "root",

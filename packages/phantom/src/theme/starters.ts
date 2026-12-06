@@ -115,8 +115,21 @@ a:hover { color: var(--phantom-accent); }
 .phantom-article-meta { color: var(--phantom-muted); font-size: 0.9rem; margin-bottom: 28px; display: flex; gap: 12px; flex-wrap: wrap; }
 .phantom-article-feature { width: 100%; border-radius: 12px; margin-bottom: 28px; }
 .phantom-content { font-size: 1.08rem; line-height: 1.75; }
+.phantom-content h2 { font-family: ${spec.headingFont}; font-size: 1.55rem; line-height: 1.25; margin: 40px 0 14px; }
+.phantom-content h3 { font-family: ${spec.headingFont}; font-size: 1.25rem; line-height: 1.3; margin: 28px 0 10px; }
+.phantom-content p { margin: 0 0 18px; }
+.phantom-content a { color: var(--phantom-accent); text-decoration: underline; text-underline-offset: 3px; }
+.phantom-content ul, .phantom-content ol { margin: 0 0 20px; padding-left: 24px; }
+.phantom-content li { margin-bottom: 8px; }
+.phantom-content code { background: rgba(127,127,127,0.14); padding: 2px 6px; border-radius: 5px; font-size: 0.9em; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+.phantom-content pre code { background: none; padding: 0; font-size: 0.92rem; }
+.phantom-content hr { border: 0; border-top: 1px solid var(--phantom-border); margin: 32px 0; }
+.phantom-content .phantom-table-wrap { overflow-x: auto; margin: 24px 0; }
+.phantom-content table { width: 100%; border-collapse: collapse; font-size: 0.94rem; line-height: 1.5; }
+.phantom-content th, .phantom-content td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--phantom-border); vertical-align: top; }
+.phantom-content th { font-weight: 600; background: rgba(127,127,127,0.08); }
 .phantom-content img { max-width: 100%; height: auto; border-radius: 8px; }
-.phantom-content pre { background: #16181d; color: #f1f5f9; padding: 16px; border-radius: 8px; overflow-x: auto; }
+.phantom-content pre { background: #16181d; color: #f1f5f9; padding: 16px; border-radius: 8px; overflow-x: auto; margin: 20px 0; }
 .phantom-content blockquote { border-left: 3px solid var(--phantom-accent); margin: 24px 0; padding: 4px 20px; color: var(--phantom-muted); }
 .phantom-footer { border-top: 1px solid var(--phantom-border); padding: 32px 0; margin-top: 64px; color: var(--phantom-muted); font-size: 0.9rem; }
 .phantom-footer-inner { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; }
