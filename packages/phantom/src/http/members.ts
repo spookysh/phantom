@@ -1,6 +1,7 @@
 import { Effect } from "effect"
 import { AudiencePort, CommentPort, KvStore, MailPort } from "../ports/index.ts"
 import { parseCookies, randomHex } from "../crypto.ts"
+import { sanitizeInlineHtml } from "../lexical/index.ts"
 import { getSiteContext, listNewsletters, listTiers } from "../repo.ts"
 import { escapeHtml, normalizeSiteUrl } from "../types.ts"
 import { ghostError, jsonResponse, readJsonBody, trimSlashes } from "./utils.ts"
@@ -89,11 +90,12 @@ export const handleMembersApi = (req: Request, url: URL, siteUrl: string) =>
           })
           const sessionToken = randomHex(24)
           yield* kv.set(`member_session:${sessionToken}`, member.id, 86400 * 30)
+          const secureAttr = url.protocol === "https:" ? "; Secure" : ""
           return jsonResponse(
             { member },
             200,
             {
-              "set-cookie": `${MEMBER_COOKIE}=${sessionToken}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${86400 * 30}`
+              "set-cookie": `${MEMBER_COOKIE}=${sessionToken}; Path=/; HttpOnly${secureAttr}; SameSite=Lax; Max-Age=${86400 * 30}`
             }
           )
         }
@@ -137,45 +139,45 @@ export const handleMembersApi = (req: Request, url: URL, siteUrl: string) =>
       const comments = yield* CommentPort
       if (req.method === "GET") {
         const postId = url.searchParams.get("post_id") ?? segments[1]
-        if (postId) {
-          const list = yield* comments.listForPost(postId, { includePending: false })
-          return jsonResponse({ comments: list })
+        if (!postId) {
+          return ghostError("post_id is required", 400, "ValidationError")
         }
-        const mod = yield* comments.listGlobalModeration({ limit: 50 })
-        return jsonResponse({ comments: mod.items, counts: mod.counts })
+        const list = yield* comments.listForPost(postId, { includePending: false })
+        return jsonResponse({ comments: list })
       }
       if (req.method === "POST") {
+        const member = yield* resolveMemberFromRequest(req)
+        if (!member) {
+          return ghostError("Member authentication is required to post comments", 401, "UnauthorizedError")
+        }
         const body = yield* Effect.promise(() => readJsonBody<Record<string, unknown>>(req))
         const payload = Array.isArray(body?.comments)
           ? (body.comments[0] as Record<string, unknown>)
           : (body ?? {})
         const postId = typeof payload.post_id === "string" ? payload.post_id : ""
-        const html = typeof payload.html === "string" ? payload.html : ""
-        if (!postId || !html.trim()) {
-          return ghostError("post_id and html are required", 400, "ValidationError")
+        const rawHtml = typeof payload.html === "string" ? payload.html : ""
+        const safeHtml = sanitizeInlineHtml(rawHtml).trim()
+        if (!postId || !safeHtml) {
+          return ghostError("post_id and valid html are required", 400, "ValidationError")
         }
-        const member = yield* resolveMemberFromRequest(req)
-        const authorName =
-          member?.name ||
-          (typeof payload.author_name === "string" ? payload.author_name : null) ||
-          "Member"
-        const authorEmail =
-          member?.email ||
-          (typeof payload.author_email === "string" ? payload.author_email : "member@example.com")
         const created = yield* comments.create({
           postId,
           parentId: typeof payload.parent_id === "string" ? payload.parent_id : null,
-          authorName,
-          authorEmail,
+          authorName: member.name || "Member",
+          authorEmail: member.email,
           authorUrl: null,
-          memberOrUserId: member?.id ?? null,
-          contentHtml: html,
-          contentRaw: html.replace(/<[^>]+>/g, ""),
+          memberOrUserId: member.id,
+          contentHtml: safeHtml,
+          contentRaw: safeHtml.replace(/<[^>]+>/g, ""),
           status: "approved"
         })
         return jsonResponse({ comments: [created] }, 201)
       }
       if (req.method === "DELETE" && segments[1]) {
+        const member = yield* resolveMemberFromRequest(req)
+        if (!member) {
+          return ghostError("Member authentication is required to delete comments", 401, "UnauthorizedError")
+        }
         yield* comments.delete(segments[1])
         return new Response(null, { status: 204 })
       }

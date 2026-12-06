@@ -1,5 +1,6 @@
 import type { AST } from "@handlebars/parser"
 import dayjs from "dayjs"
+import { isDangerousHref, sanitizeHref } from "../lexical/index.ts"
 import { compilePostNqlPredicate } from "../nql/index.ts"
 import {
   escapeHtml,
@@ -13,11 +14,25 @@ import {
   createFrame,
   type HelperFn,
   type HelperOptions,
+  lookupProperty,
   makeContentForHelpers,
   parseTemplateSource,
   runTemplateSync,
   SafeString
 } from "./ast-interpreter.ts"
+
+const CSS_COLOR_HEX_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/
+const CSS_COLOR_FN_RE = /^(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch)\([a-zA-Z0-9\s.,%+/_-]{1,64}\)$/i
+const CSS_COLOR_NAME_RE = /^[a-zA-Z]{3,24}$/
+
+const sanitizeCssColor = (color: string | null | undefined): string | null => {
+  if (!color) return null
+  const trimmed = color.trim()
+  if (CSS_COLOR_HEX_RE.test(trimmed) || CSS_COLOR_FN_RE.test(trimmed) || CSS_COLOR_NAME_RE.test(trimmed)) {
+    return trimmed
+  }
+  return null
+}
 
 export interface ThemeSiteContext {
   readonly title: string
@@ -96,7 +111,7 @@ const buildPhantomThemeHelpers = (data: ThemeRenderData): Record<string, HelperF
     const lis = items
       .map(
         (item) =>
-          `<li class="nav-${escapeHtml(item.label.toLowerCase().replace(/[^a-z0-9]+/g, "-"))}"><a href="${escapeHtml(item.url)}">${escapeHtml(item.label)}</a></li>`
+          `<li class="nav-${escapeHtml(item.label.toLowerCase().replace(/[^a-z0-9]+/g, "-"))}"><a href="${escapeHtml(sanitizeHref(item.url))}">${escapeHtml(item.label)}</a></li>`
       )
       .join("")
     return new SafeString(`<ul class="nav">${lis}</ul>`)
@@ -191,6 +206,7 @@ const buildPhantomThemeHelpers = (data: ThemeRenderData): Record<string, HelperF
     const hash = options?.hash ?? {}
     const raw = args.length > 1 ? args[0] : undefined
     if (typeof raw !== "string" || !raw) return ""
+    if (isDangerousHref(raw)) return ""
     if (hash.absolute && raw.startsWith("/")) return `${siteUrl}${raw}`
     return raw
   }
@@ -198,6 +214,7 @@ const buildPhantomThemeHelpers = (data: ThemeRenderData): Record<string, HelperF
   helpers.url = function (this: Record<string, unknown>, options: HelperOptions) {
     const hash = options?.hash ?? {}
     const raw = typeof this?.url === "string" ? this.url : "/"
+    if (isDangerousHref(raw)) return "#"
     if (hash.absolute === true || hash.absolute === "true") {
       return raw.startsWith("http") ? raw : `${siteUrl}${raw.startsWith("/") ? raw : `/${raw}`}`
     }
@@ -375,11 +392,11 @@ const buildPhantomThemeHelpers = (data: ThemeRenderData): Record<string, HelperF
     }
     if (typeof hash.any === "string") {
       const props = hash.any.split(",").map((s) => s.trim())
-      matched = matched && props.some((p) => Boolean(this?.[p]))
+      matched = matched && props.some((p) => Boolean(lookupProperty(this, p)))
     }
     if (typeof hash.all === "string") {
       const props = hash.all.split(",").map((s) => s.trim())
-      matched = matched && props.every((p) => Boolean(this?.[p]))
+      matched = matched && props.every((p) => Boolean(lookupProperty(this, p)))
     }
     return matched ? options.fn(this) : options.inverse(this)
   }
@@ -392,8 +409,7 @@ const buildPhantomThemeHelpers = (data: ThemeRenderData): Record<string, HelperF
     const filter = rawFilter
       ? rawFilter.replace(/\{\{([^}]+)\}\}/g, (_m, expr: string) => {
           const key = expr.trim()
-          const ctx = this && typeof this === "object" ? (this as Record<string, unknown>) : {}
-          const val = ctx[key]
+          const val = lookupProperty(this, key)
           return val !== undefined && val !== null ? String(val) : ""
         })
       : undefined
@@ -485,8 +501,15 @@ export const renderThemeTemplate = (
     pagination: data.pagination
   }
 
+  const safeSite: ThemeSiteContext = {
+    ...data.site,
+    accent_color: sanitizeCssColor(data.site.accent_color),
+    logo: data.site.logo && !isDangerousHref(data.site.logo) ? data.site.logo : null,
+    icon: data.site.icon && !isDangerousHref(data.site.icon) ? data.site.icon : null,
+    cover_image: data.site.cover_image && !isDangerousHref(data.site.cover_image) ? data.site.cover_image : null
+  }
   const compileData = {
-    site: data.site,
+    site: safeSite,
     member: null
   }
 

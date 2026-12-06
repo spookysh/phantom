@@ -1,12 +1,29 @@
 //! Full Ghost 6.79.0 (`@tryghost/kg-default-nodes@2.4.0`) Lexical card renderers in pure Rust.
 
+use std::collections::BTreeMap;
+
 use spooky_html::{
     decode_html_strict, encode_uri_component, escape_attr_decoded, escape_html_attr,
-    escape_html_text, escape_text_decoded, node_slugify, normalize_linkedom_html,
-    write_normalized_attrs,
+    escape_html_text, escape_text_decoded, is_dangerous_url, node_slugify, normalize_linkedom_html,
+    sanitize_caption_html, sanitize_sandbox_html, write_normalized_attrs,
 };
 use spooky_json::{push_f64_compact, push_i64, push_u64, JsonRef};
 use spooky_simd as simd;
+
+#[inline]
+fn safe_card_url(raw: &str) -> &str {
+    if is_dangerous_url(raw) {
+        ""
+    } else {
+        raw
+    }
+}
+
+#[inline]
+fn normalize_sanitized_html(raw: &str, out: &mut String) {
+    let cleaned = sanitize_sandbox_html(raw);
+    normalize_linkedom_html(&cleaned, out);
+}
 
 // ===============================================================================================================
 // Low-level HTML / URL / Color / Size utilities matching @tryghost/kg-default-nodes/utils/*
@@ -80,8 +97,12 @@ fn push_json_str_or_num(v: Option<JsonRef<'_, '_>>, fallback: &str, out: &mut St
     }
 }
 
-/// Exact `@tryghost/kg-default-nodes/utils/css-url.js`.
+/// Exact `@tryghost/kg-default-nodes/utils/css-url.js`, with dangerous URL scheme rejection.
 fn kg_css_url(url: &str, out: &mut String) {
+    if is_dangerous_url(url) {
+        out.push_str("url('')");
+        return;
+    }
     out.push_str("url('");
     let decoded = decode_html_strict(url);
     let trimmed = decoded
@@ -359,6 +380,8 @@ fn is_callout_allowed_tag(tag_lower: &str) -> bool {
 }
 
 fn clean_dom_callout(raw: &str, out: &mut String) {
+    let pre_sanitized = sanitize_sandbox_html(raw);
+    let raw = pre_sanitized.as_str();
     let bytes = raw.as_bytes();
     let n = bytes.len();
     let mut i = 0usize;
@@ -691,11 +714,12 @@ fn clean_basic_html(raw: &str, first_child_inner: bool) -> String {
         serialize_mini_nodes(&filtered, &mut out);
     }
     let trimmed = out.trim();
-    if trimmed.len() == out.len() {
+    let res = if trimmed.len() == out.len() {
         out
     } else {
         trimmed.to_string()
-    }
+    };
+    sanitize_sandbox_html(&res)
 }
 
 /// Applies `@tryghost/kg-default-nodes` `_oneline` collapsing for Header v1 heading/subheader HTML
@@ -790,7 +814,7 @@ fn append_header_v1_inner(raw: &str, out: &mut String) {
     if s.trim_end().ends_with('>') {
         s = s.trim_end();
     }
-    normalize_linkedom_html(s, out);
+    normalize_sanitized_html(s, out);
 }
 
 // ===============================================================================================================
@@ -1016,6 +1040,8 @@ pub fn render_image_card(node: JsonRef<'_, '_>, site_url: &str, out: &mut String
             _ => {}
         }
     }
+    let src = safe_card_url(src);
+    let href = safe_card_url(href);
     if src.trim().is_empty() {
         return;
     }
@@ -1152,6 +1178,8 @@ pub fn render_gallery_card(node: JsonRef<'_, '_>, site_url: &str, out: &mut Stri
                 _ => {}
             }
         }
+        let src = safe_card_url(src);
+        let href = safe_card_url(href);
         if fname.trim().is_empty() || src.trim().is_empty() || w == 0 || h == 0 || row.is_none() {
             continue;
         }
@@ -1170,21 +1198,17 @@ pub fn render_gallery_card(node: JsonRef<'_, '_>, site_url: &str, out: &mut Stri
     }
     render_with_visibility_opt(visibility, false, out, |out| {
         let n = valid.len();
-        let mut max_row = 0usize;
         for (idx, im) in valid.iter_mut().enumerate() {
             if n > 1 && (n % 3 == 1) && idx == n - 2 {
-                im.row += 1;
-            }
-            if im.row > max_row {
-                max_row = im.row;
+                im.row = im.row.saturating_add(1);
             }
         }
-        let mut rows: Vec<Vec<&GalleryImg<'_>>> = vec![Vec::new(); max_row + 1];
+        let mut rows_map: BTreeMap<usize, Vec<&GalleryImg<'_>>> = BTreeMap::new();
         for im in &valid {
-            rows[im.row].push(im);
+            rows_map.entry(im.row).or_default().push(im);
         }
         let non_empty_rows: Vec<&Vec<&GalleryImg<'_>>> =
-            rows.iter().filter(|r| !r.is_empty()).collect();
+            rows_map.values().filter(|r| !r.is_empty()).collect();
         let row_count = non_empty_rows.len();
 
         out.push_str("<figure class=\"kg-card kg-gallery-card kg-width-wide");
@@ -1280,6 +1304,8 @@ pub fn render_audio_card(node: JsonRef<'_, '_>, out: &mut String) {
             _ => {}
         }
     }
+    let src = safe_card_url(src);
+    let thumb = safe_card_url(thumb);
     if src.trim().is_empty() {
         return;
     }
@@ -1334,6 +1360,7 @@ pub fn render_bookmark_card(node: JsonRef<'_, '_>, out: &mut String) {
             _ => {}
         }
     }
+    let url = safe_card_url(url);
     if url.trim().is_empty() {
         return;
     }
@@ -1347,12 +1374,12 @@ pub fn render_bookmark_card(node: JsonRef<'_, '_>, out: &mut String) {
         if let Some(mobj) = meta.and_then(|m| m.as_object()) {
             for (k, v) in mobj.iter() {
                 match k {
-                    "icon" => icon = v.as_str().unwrap_or(""),
+                    "icon" => icon = safe_card_url(v.as_str().unwrap_or("")),
                     "title" => title = v.as_str().unwrap_or(""),
                     "description" => desc = v.as_str().unwrap_or(""),
                     "author" => author = v.as_str().unwrap_or(""),
                     "publisher" => publisher = v.as_str().unwrap_or(""),
-                    "thumbnail" => thumbnail = v.as_str().unwrap_or(""),
+                    "thumbnail" => thumbnail = safe_card_url(v.as_str().unwrap_or("")),
                     _ => {}
                 }
             }
@@ -1430,6 +1457,7 @@ pub fn render_button_card(node: JsonRef<'_, '_>, out: &mut String) {
             _ => {}
         }
     }
+    let url = safe_card_url(url);
     if url.trim().is_empty() {
         return;
     }
@@ -1568,6 +1596,8 @@ pub fn render_cta_card(node: JsonRef<'_, '_>, out: &mut String) {
         }
     }
 
+    let button_url = safe_card_url(button_url);
+    let image_url = safe_card_url(image_url);
     render_with_visibility_opt(visibility, false, out, |out| {
         let btn_color = if is_cta_color(raw_btn_color) { raw_btn_color } else { "accent" };
         let btn_text_color = sanitize_color(Some(raw_btn_text_color), "");
@@ -1590,7 +1620,7 @@ pub fn render_cta_card(node: JsonRef<'_, '_>, out: &mut String) {
                 out.push(' ');
             }
             first_part = false;
-            out.push_str(part);
+            escape_html_attr(part, out);
         }
         if !show_dividers {
             out.push_str(" kg-cta-no-dividers");
@@ -1646,7 +1676,7 @@ pub fn render_cta_card(node: JsonRef<'_, '_>, out: &mut String) {
             out.push_str("\n                    <div class=\"kg-cta-content-inner\">\n                    ");
             if !text_value.is_empty() {
                 out.push_str("\n                        <div class=\"kg-cta-text\">\n                            ");
-                normalize_linkedom_html(text_value, out);
+                normalize_sanitized_html(text_value, out);
                 out.push_str("\n                        </div>\n                    ");
             }
             out.push_str("\n                    ");
@@ -1706,9 +1736,12 @@ pub fn render_embed_card(node: JsonRef<'_, '_>, out: &mut String) {
         normalize_linkedom_html(html, out);
     }
     if !caption.is_empty() {
-        out.push_str("<figcaption>");
-        normalize_linkedom_html(caption, out);
-        out.push_str("</figcaption>");
+        let safe_caption = sanitize_caption_html(caption);
+        if !safe_caption.is_empty() {
+            out.push_str("<figcaption>");
+            normalize_linkedom_html(&safe_caption, out);
+            out.push_str("</figcaption>");
+        }
     }
     out.push_str("</figure>");
 }
@@ -1734,6 +1767,7 @@ pub fn render_file_card(node: JsonRef<'_, '_>, out: &mut String) {
             _ => {}
         }
     }
+    let src = safe_card_url(src);
     if src.trim().is_empty() {
         return;
     }
@@ -1818,6 +1852,8 @@ fn render_header_v1(node: JsonRef<'_, '_>, out: &mut String) {
             _ => {}
         }
     }
+    let btn_url = safe_card_url(btn_url);
+    let bg_src = safe_card_url(bg_src);
     if header.is_empty() && subheader.is_empty() && (!btn_enabled || btn_url.is_empty() || btn_text.is_empty()) {
         return;
     }
@@ -1910,6 +1946,8 @@ fn render_header_v2(node: JsonRef<'_, '_>, site_url: &str, out: &mut String) {
         }
     }
 
+    let btn_url = safe_card_url(btn_url);
+    let bg_img = safe_card_url(bg_img);
     render_with_visibility_opt(visibility, false, out, |out| {
         let bg_color = sanitize_color(Some(raw_bg_color), "");
         let btn_color = sanitize_color(Some(raw_btn_color), "");
@@ -1979,7 +2017,7 @@ fn render_header_v2(node: JsonRef<'_, '_>, site_url: &str, out: &mut String) {
             out.push_str(";\" data-text-color=\"");
             out.push_str(text_color);
             out.push_str("\">");
-            normalize_linkedom_html(header, out);
+            normalize_sanitized_html(header, out);
             out.push_str("</h2>");
         }
         out.push_str("\n                    ");
@@ -1992,7 +2030,7 @@ fn render_header_v2(node: JsonRef<'_, '_>, site_url: &str, out: &mut String) {
             out.push_str(";\" data-text-color=\"");
             out.push_str(text_color);
             out.push_str("\">");
-            normalize_linkedom_html(subheader, out);
+            normalize_sanitized_html(subheader, out);
             out.push_str("</p>");
         }
         out.push_str("\n                    ");
@@ -2056,6 +2094,8 @@ pub fn render_product_card(node: JsonRef<'_, '_>, out: &mut String) {
             _ => {}
         }
     }
+    let img_src = safe_card_url(img_src);
+    let btn_url = safe_card_url(btn_url);
     let star_rating_raw = match star_rating_val {
         None => 5.0,
         Some(v) => json_as_f64_or(Some(v), 0.0),
@@ -2091,7 +2131,7 @@ pub fn render_product_card(node: JsonRef<'_, '_>, out: &mut String) {
             out.push_str("\" class=\"kg-product-card-image\" loading=\"lazy\">");
         }
         out.push_str("\n                <div class=\"kg-product-card-title-container\">\n                    <h4 class=\"kg-product-card-title\">");
-        normalize_linkedom_html(title, out);
+        normalize_sanitized_html(title, out);
         out.push_str("</h4>\n                </div>\n                ");
         if rating_enabled {
             out.push_str("\n                    <div class=\"kg-product-card-rating\">\n                        ");
@@ -2112,9 +2152,9 @@ pub fn render_product_card(node: JsonRef<'_, '_>, out: &mut String) {
             out.push_str("\n                    </div>\n                ");
         }
         out.push_str("\n\n                <div class=\"kg-product-card-description\">");
-        normalize_linkedom_html(desc, out);
+        normalize_sanitized_html(desc, out);
         out.push_str("</div>\n                ");
-        if btn_enabled {
+        if btn_enabled && !btn_url.is_empty() {
             out.push_str("\n                    <a href=\"");
             escape_attr_decoded(btn_url, out);
             out.push_str("\" class=\"kg-product-card-button kg-product-card-btn-accent\" target=\"_blank\" rel=\"noopener noreferrer\"><span>");
@@ -2166,6 +2206,7 @@ pub fn render_signup_card(node: JsonRef<'_, '_>, out: &mut String) {
         }
     }
 
+    let bg_img = safe_card_url(bg_img);
     let raw_text_color = if raw_bg_color == "transparent" && (layout == "split" || bg_img.is_empty()) {
         ""
     } else {
@@ -2229,7 +2270,7 @@ pub fn render_signup_card(node: JsonRef<'_, '_>, out: &mut String) {
             out.push_str(";\"");
         }
         out.push('>');
-        normalize_linkedom_html(header, out);
+        normalize_sanitized_html(header, out);
         out.push_str("</h2>");
     }
     out.push_str("\n                    ");
@@ -2241,7 +2282,7 @@ pub fn render_signup_card(node: JsonRef<'_, '_>, out: &mut String) {
             out.push_str(";\"");
         }
         out.push('>');
-        normalize_linkedom_html(subheader, out);
+        normalize_sanitized_html(subheader, out);
         out.push_str("</p>");
     }
     out.push_str("\n                    \n        <form class=\"kg-signup-card-form\" data-members-form=\"signup\">\n            ");
@@ -2294,7 +2335,7 @@ pub fn render_signup_card(node: JsonRef<'_, '_>, out: &mut String) {
             out.push_str(";\"");
         }
         out.push('>');
-        normalize_linkedom_html(disclaimer, out);
+        normalize_sanitized_html(disclaimer, out);
         out.push_str("</p>");
     }
     out.push_str("\n                </div>\n            </div>\n        </div>");
@@ -2317,9 +2358,9 @@ pub fn render_toggle_card(node: JsonRef<'_, '_>, out: &mut String) {
     }
     render_with_visibility_opt(visibility, false, out, |out| {
         out.push_str("<div class=\"kg-card kg-toggle-card\" data-kg-toggle-state=\"close\">\n            <div class=\"kg-toggle-heading\">\n                <h4 class=\"kg-toggle-heading-text\">");
-        normalize_linkedom_html(heading, out);
+        normalize_sanitized_html(heading, out);
         out.push_str("</h4>\n                <button class=\"kg-toggle-card-icon\" aria-label=\"Expand toggle to read content\">\n                    <svg id=\"Regular\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\">\n                        <path class=\"cls-1\" d=\"M23.25,7.311,12.53,18.03a.749.749,0,0,1-1.06,0L.75,7.311\" />\n                    </svg>\n                </button>\n            </div>\n            <div class=\"kg-toggle-content\">");
-        normalize_linkedom_html(content, out);
+        normalize_sanitized_html(content, out);
         out.push_str("</div>\n        </div>");
     });
 }
@@ -2468,6 +2509,9 @@ pub fn render_video_card(node: JsonRef<'_, '_>, out: &mut String) {
             _ => {}
         }
     }
+    let src = safe_card_url(src);
+    let thumb_src = safe_card_url(thumb_src);
+    let custom_thumb = safe_card_url(custom_thumb);
     if src.trim().is_empty() {
         return;
     }

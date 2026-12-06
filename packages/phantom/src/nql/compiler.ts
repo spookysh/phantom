@@ -192,7 +192,9 @@ const compileAstToPostSql = (ast: NqlAst, params: unknown[]): string => {
   if (prop === "primary_author" || prop === "primary_author.slug") {
     return compileRelationExpr("author", expr, params, true)
   }
-  const mapping = POST_COLUMN_MAP[prop]
+  const mapping = Object.prototype.hasOwnProperty.call(POST_COLUMN_MAP, prop)
+    ? POST_COLUMN_MAP[prop]
+    : undefined
   if (!mapping) {
     throw new Error(`Unsupported NQL filter property "${prop}"`)
   }
@@ -253,6 +255,9 @@ const evalAstOnPost = (ast: NqlAst, post: PhantomPostHydrated): boolean => {
   }
   if (prop === "primary_author" || prop === "primary_author.slug") {
     return matchScalarOp(post.primary_author?.slug ?? null, expr)
+  }
+  if (!Object.prototype.hasOwnProperty.call(POST_COLUMN_MAP, prop)) {
+    throw new Error(`Unsupported NQL filter property "${prop}"`)
   }
   const value = (post as unknown as Record<string, unknown>)[prop]
   return matchScalarOp(value, expr)

@@ -39,10 +39,279 @@ const FORMAT_CODE = 16
 const FORMAT_SUBSCRIPT = 32
 const FORMAT_SUPERSCRIPT = 64
 
-const sanitizeHref = (href: string): string => {
+const decodeBasicEntitiesForUrl = (raw: string): string =>
+  raw.replace(/&(?:#x([0-9a-fA-F]+);?|#(\d+);?|(colon|tab|newline|amp);?)/gi, (_m, hex?: string, dec?: string, named?: string) => {
+    if (hex) {
+      const cp = Number.parseInt(hex, 16)
+      return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : ""
+    }
+    if (dec) {
+      const cp = Number.parseInt(dec, 10)
+      return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : ""
+    }
+    switch (named?.toLowerCase()) {
+      case "colon":
+        return ":"
+      case "tab":
+        return "\t"
+      case "newline":
+        return "\n"
+      case "amp":
+        return "&"
+      default:
+        return ""
+    }
+  })
+
+/** Returns true when a URL resolves (after entity decoding and control/whitespace stripping) to a dangerous scheme. */
+export const isDangerousHref = (href: string): boolean => {
+  const decoded = decodeBasicEntitiesForUrl(href)
+  // Strip ASCII C0/C1 control chars and whitespace before scheme inspection (browsers ignore them inside schemes).
+  const normalized = decoded.replace(/[\u0000-\u0020\u007f-\u009f]/g, "").toLowerCase()
+  if (
+    normalized.startsWith("javascript:") ||
+    normalized.startsWith("vbscript:") ||
+    normalized.startsWith("file:") ||
+    normalized.startsWith("blob:")
+  ) {
+    return true
+  }
+  if (normalized.startsWith("data:")) {
+    const rest = normalized.slice(5)
+    const safeRaster =
+      rest.startsWith("image/png;") ||
+      rest.startsWith("image/png,") ||
+      rest.startsWith("image/jpeg;") ||
+      rest.startsWith("image/jpeg,") ||
+      rest.startsWith("image/gif;") ||
+      rest.startsWith("image/gif,") ||
+      rest.startsWith("image/webp;") ||
+      rest.startsWith("image/webp,")
+    return !safeRaster
+  }
+  return false
+}
+
+export const sanitizeHref = (href: string): string => {
   const trimmed = href.trim()
-  if (/^(javascript|vbscript|data:text\/html):/i.test(trimmed)) return "#"
+  if (!trimmed) return ""
+  if (isDangerousHref(trimmed)) return "#"
   return trimmed
+}
+
+const DROP_HTML_CONTENT_TAGS = new Set([
+  "script",
+  "style",
+  "iframe",
+  "object",
+  "embed",
+  "applet",
+  "svg",
+  "math",
+  "template",
+  "noscript",
+  "textarea",
+  "select",
+  "button",
+  "title",
+  "xmp",
+  "noembed",
+  "noframes",
+  "plaintext",
+  "frameset",
+  "frame",
+  "portal",
+  "dialog",
+  "marquee"
+])
+
+const DROP_HTML_TAG_ONLY = new Set(["form", "input", "meta", "link", "base"])
+
+const URL_HTML_ATTRS = new Set([
+  "href",
+  "src",
+  "data",
+  "cite",
+  "action",
+  "poster",
+  "usemap",
+  "dynsrc",
+  "lowsrc",
+  "longdesc",
+  "background",
+  "xlink:href",
+  "ping",
+  "srcset",
+  "imagesrcset"
+])
+
+const isDangerousInlineStyle = (style: string): boolean => {
+  const decoded = decodeBasicEntitiesForUrl(style)
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/\\([0-9a-fA-F]{1,6})\s?/g, (_m, hex: string) => {
+      const cp = Number.parseInt(hex, 16)
+      return cp > 0 && cp < 128 ? String.fromCharCode(cp) : ""
+    })
+    .replace(/\\([^\r\n\f0-9a-fA-F])/g, "$1")
+    .toLowerCase()
+  return (
+    /url\s*\(/.test(decoded) ||
+    /expression\s*\(/.test(decoded) ||
+    /@import/.test(decoded) ||
+    /-moz-binding/.test(decoded) ||
+    /behavior\s*:/.test(decoded) ||
+    /position\s*:\s*fixed/.test(decoded)
+  )
+}
+
+/** Sanitizes untrusted or rich-text HTML fragments (Koenig card text fields, member comments) against XSS. */
+export const sanitizeInlineHtml = (raw: string): string => {
+  if (!raw) return ""
+  const input = raw.replace(/\0/g, "")
+  let out = ""
+  let i = 0
+  const n = input.length
+
+  while (i < n) {
+    const lt = input.indexOf("<", i)
+    if (lt === -1) {
+      out += input.slice(i)
+      break
+    }
+    if (lt > i) out += input.slice(i, lt)
+
+    if (input.startsWith("<!--", lt)) {
+      const end = input.indexOf("-->", lt + 4)
+      if (end === -1) break
+      i = end + 3
+      continue
+    }
+    if (input[lt + 1] === "!" || input[lt + 1] === "?") {
+      const end = input.indexOf(">", lt + 2)
+      if (end === -1) break
+      i = end + 1
+      continue
+    }
+
+    const isClose = input[lt + 1] === "/"
+    let p = lt + (isClose ? 2 : 1)
+    while (p < n && /[a-zA-Z0-9:-]/.test(input[p]!)) p++
+    const tagLower = input.slice(lt + (isClose ? 2 : 1), p).toLowerCase()
+    if (!tagLower) {
+      out += "&lt;"
+      i = lt + 1
+      continue
+    }
+
+    // Find tag end `>` respecting quotes
+    let gt = -1
+    let quote = ""
+    for (let q = p; q < n; q++) {
+      const ch = input[q]!
+      if (quote) {
+        if (ch === quote) quote = ""
+      } else if (ch === '"' || ch === "'") {
+        quote = ch
+      } else if (ch === ">") {
+        gt = q
+        break
+      }
+    }
+    if (gt === -1) break
+
+    if (DROP_HTML_CONTENT_TAGS.has(tagLower)) {
+      if (!isClose) {
+        const closeRe = new RegExp(`</${tagLower}\\s*>`, "i")
+        const rest = input.slice(gt + 1)
+        const m = closeRe.exec(rest)
+        if (m) {
+          i = gt + 1 + m.index + m[0].length
+          continue
+        }
+        break
+      }
+      i = gt + 1
+      continue
+    }
+    if (DROP_HTML_TAG_ONLY.has(tagLower)) {
+      i = gt + 1
+      continue
+    }
+    if (isClose) {
+      out += `</${tagLower}>`
+      i = gt + 1
+      continue
+    }
+
+    const attrSlice = input.slice(p, gt)
+    let cleanAttrs = ""
+    let selfClosing = false
+    let a = 0
+    const an = attrSlice.length
+    while (a < an) {
+      while (a < an && /\s/.test(attrSlice[a]!)) a++
+      if (a >= an) break
+      if (attrSlice[a] === "/") {
+        if (attrSlice.slice(a + 1).trim() === "") selfClosing = true
+        a++
+        continue
+      }
+      const ns = a
+      while (a < an && !/[\s=/>]/.test(attrSlice[a]!)) a++
+      const attrName = attrSlice.slice(ns, a).toLowerCase()
+      while (a < an && /\s/.test(attrSlice[a]!)) a++
+      let hasVal = false
+      let attrVal = ""
+      if (a < an && attrSlice[a] === "=") {
+        hasVal = true
+        a++
+        while (a < an && /\s/.test(attrSlice[a]!)) a++
+        if (a < an && (attrSlice[a] === '"' || attrSlice[a] === "'")) {
+          const q = attrSlice[a]!
+          a++
+          const vs = a
+          const endQ = attrSlice.indexOf(q, a)
+          if (endQ === -1) {
+            attrVal = attrSlice.slice(vs)
+            a = an
+          } else {
+            attrVal = attrSlice.slice(vs, endQ)
+            a = endQ + 1
+          }
+        } else {
+          const vs = a
+          while (a < an && !/[\s>]/.test(attrSlice[a]!)) a++
+          attrVal = attrSlice.slice(vs, a)
+        }
+      }
+      if (!/^[a-z][a-z0-9:_-]*$/.test(attrName)) continue
+      if (
+        attrName.startsWith("on") ||
+        attrName === "srcdoc" ||
+        attrName === "formaction" ||
+        attrName === "autofocus"
+      ) {
+        continue
+      }
+      if (URL_HTML_ATTRS.has(attrName)) {
+        if (!hasVal) continue
+        if (attrName === "srcset" || attrName === "imagesrcset") {
+          const bad = attrVal.split(",").some((part) => {
+            const u = part.trim().split(/\s+/)[0] ?? ""
+            return u.length > 0 && isDangerousHref(u)
+          })
+          if (bad) continue
+        } else if (isDangerousHref(attrVal)) {
+          continue
+        }
+      }
+      if (attrName === "style" && isDangerousInlineStyle(attrVal)) continue
+      cleanAttrs += hasVal ? ` ${attrName}="${escapeHtml(attrVal)}"` : ` ${attrName}`
+    }
+    out += selfClosing ? `<${tagLower}${cleanAttrs} />` : `<${tagLower}${cleanAttrs}>`
+    i = gt + 1
+  }
+  return out
 }
 
 const renderMarkdownInline = (text: string): string => {
@@ -178,10 +447,16 @@ const renderCardWidthClass = (cardWidth: unknown): string => {
   return ""
 }
 
-const renderNode = (node: LexicalNode, errors: string[]): string => {
+const MAX_LEXICAL_DEPTH = 64
+
+const renderNode = (node: LexicalNode, errors: string[], depth = 0): string => {
+  if (depth >= MAX_LEXICAL_DEPTH) {
+    errors.push("Maximum Lexical node nesting depth exceeded")
+    return ""
+  }
   switch (node.type) {
     case "root":
-      return childrenOf(node).map((c) => renderNode(c, errors)).join("\n")
+      return childrenOf(node).map((c) => renderNode(c, errors, depth + 1)).join("\n")
     case "text":
     case "extended-text":
       return renderTextNode(node)
@@ -190,29 +465,29 @@ const renderNode = (node: LexicalNode, errors: string[]): string => {
     case "tab":
       return "\t"
     case "paragraph": {
-      const inner = childrenOf(node).map((c) => renderNode(c, errors)).join("")
+      const inner = childrenOf(node).map((c) => renderNode(c, errors, depth + 1)).join("")
       return `<p>${inner}</p>`
     }
     case "heading":
     case "extended-heading": {
       const tag = /^h[1-6]$/.test(str(node.tag)) ? str(node.tag) : "h2"
-      const inner = childrenOf(node).map((c) => renderNode(c, errors)).join("")
+      const inner = childrenOf(node).map((c) => renderNode(c, errors, depth + 1)).join("")
       const slug = inner.replace(/<[^>]+>/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
       const idAttr = slug ? ` id="${escapeHtml(slug)}"` : ""
       return `<${tag}${idAttr}>${inner}</${tag}>`
     }
     case "quote":
     case "extended-quote": {
-      const inner = childrenOf(node).map((c) => renderNode(c, errors)).join("")
+      const inner = childrenOf(node).map((c) => renderNode(c, errors, depth + 1)).join("")
       return `<blockquote>${inner}</blockquote>`
     }
     case "list": {
       const tag = node.listType === "number" || node.tag === "ol" ? "ol" : "ul"
-      const inner = childrenOf(node).map((c) => renderNode(c, errors)).join("")
+      const inner = childrenOf(node).map((c) => renderNode(c, errors, depth + 1)).join("")
       return `<${tag}>${inner}</${tag}>`
     }
     case "listitem": {
-      const inner = childrenOf(node).map((c) => renderNode(c, errors)).join("")
+      const inner = childrenOf(node).map((c) => renderNode(c, errors, depth + 1)).join("")
       return `<li>${inner}</li>`
     }
     case "link":
@@ -220,11 +495,11 @@ const renderNode = (node: LexicalNode, errors: string[]): string => {
       const url = escapeHtml(sanitizeHref(str(node.url)))
       const target = node.target ? ` target="${escapeHtml(str(node.target))}"` : ""
       const rel = node.rel ? ` rel="${escapeHtml(str(node.rel))}"` : ""
-      const inner = childrenOf(node).map((c) => renderNode(c, errors)).join("")
+      const inner = childrenOf(node).map((c) => renderNode(c, errors, depth + 1)).join("")
       return `<a href="${url}"${target}${rel}>${inner}</a>`
     }
     case "code": {
-      const inner = childrenOf(node).map((c) => renderNode(c, errors)).join("")
+      const inner = childrenOf(node).map((c) => renderNode(c, errors, depth + 1)).join("")
       const lang = str(node.language)
       const cls = lang ? ` class="language-${escapeHtml(lang)}"` : ""
       return `<pre><code${cls}>${inner}</code></pre>`
@@ -262,7 +537,7 @@ const renderNode = (node: LexicalNode, errors: string[]): string => {
       return str(node.html)
     case "callout": {
       const emoji = str(node.calloutEmoji)
-      const text = str(node.calloutText)
+      const text = sanitizeInlineHtml(str(node.calloutText))
       const bg = escapeHtml(str(node.backgroundColor, "grey"))
       const emojiHtml = emoji ? `<div class="kg-callout-emoji">${escapeHtml(emoji)}</div>` : ""
       return `<div class="kg-card kg-callout-card kg-callout-card-${bg}">${emojiHtml}<div class="kg-callout-text">${text}</div></div>`
@@ -323,13 +598,13 @@ const renderNode = (node: LexicalNode, errors: string[]): string => {
       return `<div class="kg-card kg-button-card kg-align-${align}"><a href="${url}" class="kg-btn kg-btn-accent">${text}</a></div>`
     }
     case "toggle": {
-      const heading = str(node.heading)
-      const content = str(node.content)
+      const heading = sanitizeInlineHtml(str(node.heading))
+      const content = sanitizeInlineHtml(str(node.content))
       return `<div class="kg-card kg-toggle-card"><details><summary class="kg-toggle-heading-text">${heading}</summary><div class="kg-toggle-content">${content}</div></details></div>`
     }
     case "header": {
-      const heading = str(node.heading)
-      const subheading = str(node.subheading)
+      const heading = sanitizeInlineHtml(str(node.heading))
+      const subheading = sanitizeInlineHtml(str(node.subheading))
       const size = escapeHtml(str(node.size, "small"))
       const style = escapeHtml(str(node.style, "dark"))
       const btn =
@@ -339,8 +614,8 @@ const renderNode = (node: LexicalNode, errors: string[]): string => {
       return `<div class="kg-card kg-header-card kg-width-full kg-size-${size} kg-style-${style}"><h2 class="kg-header-card-header">${heading}</h2>${subheading ? `<h3 class="kg-header-card-subheader">${subheading}</h3>` : ""}${btn}</div>`
     }
     case "product": {
-      const title = str(node.productTitle)
-      const desc = str(node.productDescription)
+      const title = sanitizeInlineHtml(str(node.productTitle))
+      const desc = sanitizeInlineHtml(str(node.productDescription))
       const img = str(node.productImageSrc)
       const btn =
         bool(node.productButtonEnabled) && str(node.productUrl)
@@ -357,13 +632,13 @@ const renderNode = (node: LexicalNode, errors: string[]): string => {
     case "paywall":
       return "<!--members-only-->"
     case "signup": {
-      const heading = str(node.header, "Sign up for updates")
-      const subheading = str(node.subheader)
+      const heading = sanitizeInlineHtml(str(node.header, "Sign up for updates"))
+      const subheading = sanitizeInlineHtml(str(node.subheader))
       const btnText = escapeHtml(str(node.buttonText, "Subscribe"))
       return `<div class="kg-card kg-signup-card"><div class="kg-signup-card-content"><h2 class="kg-signup-card-heading">${heading}</h2>${subheading ? `<p class="kg-signup-card-subheading">${subheading}</p>` : ""}<form class="kg-signup-card-form" data-members-form="signup"><input type="email" required placeholder="jamie@example.com"><button type="submit">${btnText}</button></form></div></div>`
     }
     case "cta": {
-      const html = str(node.html)
+      const html = sanitizeInlineHtml(str(node.html))
       const btn =
         bool(node.showButton) && str(node.buttonUrl)
           ? `<a href="${escapeHtml(sanitizeHref(str(node.buttonUrl)))}" class="kg-cta-button">${escapeHtml(str(node.buttonText, "Learn more"))}</a>`
@@ -372,7 +647,7 @@ const renderNode = (node: LexicalNode, errors: string[]): string => {
     }
     default: {
       if (Array.isArray(node.children)) {
-        return childrenOf(node).map((c) => renderNode(c, errors)).join("")
+        return childrenOf(node).map((c) => renderNode(c, errors, depth + 1)).join("")
       }
       errors.push(`Unknown Lexical node type "${node.type}"`)
       return ""

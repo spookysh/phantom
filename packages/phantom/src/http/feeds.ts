@@ -26,6 +26,8 @@ export const handleFeedOrSeo = (url: URL, siteUrl: string) =>
       return new Response(body, { status: 200, headers: { "content-type": "text/plain; charset=utf-8" } })
     }
 
+const escapeCdata = (value: string): string => value.replace(/\]\]>/g, "]]]]><![CDATA[>")
+
     if (p === "/rss") {
       const [site, postsRes] = yield* Effect.all([
         getSiteContext(baseUrl),
@@ -34,15 +36,15 @@ export const handleFeedOrSeo = (url: URL, siteUrl: string) =>
       const itemsXml = postsRes.posts
         .map((post) => {
           const pubDate = new Date(post.published_at ?? post.created_at).toUTCString()
-          const categories = post.tags.map((t) => `<category><![CDATA[${t.name}]]></category>`).join("")
+          const categories = post.tags.map((t) => `<category><![CDATA[${escapeCdata(t.name)}]]></category>`).join("")
           return `<item>
-      <title><![CDATA[${post.title}]]></title>
-      <description><![CDATA[${post.excerpt}]]></description>
+      <title><![CDATA[${escapeCdata(post.title)}]]></title>
+      <description><![CDATA[${escapeCdata(post.excerpt)}]]></description>
       <link>${escapeXml(post.url)}</link>
       <guid isPermaLink="false">${escapeXml(post.id)}</guid>
       ${categories}
       <pubDate>${pubDate}</pubDate>
-      <content:encoded><![CDATA[${post.html}]]></content:encoded>
+      <content:encoded><![CDATA[${escapeCdata(post.html)}]]></content:encoded>
     </item>`
         })
         .join("\n")
@@ -50,8 +52,8 @@ export const handleFeedOrSeo = (url: URL, siteUrl: string) =>
       const rss = `<?xml version="1.0" encoding="UTF-8"?>
 <rss xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:atom="http://www.w3.org/2005/Atom" version="2.0">
   <channel>
-    <title><![CDATA[${site.title}]]></title>
-    <description><![CDATA[${site.description}]]></description>
+    <title><![CDATA[${escapeCdata(site.title)}]]></title>
+    <description><![CDATA[${escapeCdata(site.description)}]]></description>
     <link>${escapeXml(baseUrl)}/</link>
     <generator>Phantom 6.80</generator>
     <atom:link href="${escapeXml(baseUrl)}/rss/" rel="self" type="application/rss+xml"/>

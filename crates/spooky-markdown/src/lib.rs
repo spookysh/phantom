@@ -1685,21 +1685,7 @@ fn unescape_sub_sup_string(s: &str) -> String {
 }
 
 fn is_valid_md_url(url: &str) -> bool {
-    let trimmed = url.trim();
-    let lower = trimmed.to_ascii_lowercase();
-    if lower.starts_with("javascript:")
-        || lower.starts_with("vbscript:")
-        || lower.starts_with("file:")
-    {
-        return false;
-    }
-    if let Some(after) = lower.strip_prefix("data:") {
-        return after.starts_with("image/gif;")
-            || after.starts_with("image/png;")
-            || after.starts_with("image/jpeg;")
-            || after.starts_with("image/webp;");
-    }
-    true
+    !spooky_html::is_dangerous_url(url)
 }
 
 fn render_inline(src: &str, env: &mut MdEnv, out: &mut String, heading_acc: Option<&mut String>) {

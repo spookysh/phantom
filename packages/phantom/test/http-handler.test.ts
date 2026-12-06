@@ -535,17 +535,46 @@ describe("createPhantomHandler — Full Ghost 6.80 HTTP Protocol", () => {
       expect((await handler(req(p))).status).toBe(200)
     }
 
-    // Members API site + session logout + comment delete
+    // Members API site + authenticated comment lifecycle (unauthenticated POST/DELETE must fail with 401)
     expect((await handler(req("/members/api/site/"))).status).toBe(200)
+    expect(
+      (
+        await handler(
+          req("/members/api/comments/", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ post_id: postId, html: "<p>Anon comment</p>" })
+          })
+        )
+      ).status
+    ).toBe(401)
+
+    await handler(
+      req("/members/api/send-magic-link/", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: "commenter@example.com", name: "Commenter" })
+      })
+    )
+    const lastEmail = spies.sentMails[spies.sentMails.length - 1]!
+    const magicToken = /token=([a-f0-9]+)/.exec(lastEmail.text ?? "")![1]!
+    const memberSessRes = await handler(req(`/members/api/session/?token=${magicToken}`))
+    expect(memberSessRes.status).toBe(200)
+    const memberCookie = memberSessRes.headers.get("set-cookie")!.split(";")[0]!
+
     const cmt = await handler(
       req("/members/api/comments/", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", cookie: memberCookie },
         body: JSON.stringify({ post_id: postId, html: "<p>Temp comment</p>" })
       })
     )
+    expect(cmt.status).toBe(201)
     const cmtId = ((await cmt.json()) as any).comments[0].id
-    expect((await handler(req(`/members/api/comments/${cmtId}/`, { method: "DELETE" }))).status).toBe(204)
+    expect((await handler(req(`/members/api/comments/${cmtId}/`, { method: "DELETE" }))).status).toBe(401)
+    expect(
+      (await handler(req(`/members/api/comments/${cmtId}/`, { method: "DELETE", headers: { cookie: memberCookie } }))).status
+    ).toBe(204)
     expect(spies.comments.size).toBe(0)
 
     // ActivityPub root content negotiation & nodeinfo discovery

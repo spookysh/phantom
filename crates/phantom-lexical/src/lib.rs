@@ -7,7 +7,8 @@
 use std::borrow::Cow;
 
 use spooky_html::{
-    escape_html_attr, escape_html_basic, escape_html_text, kg_slugify, normalize_linkedom_html,
+    escape_html_attr, escape_html_basic, escape_html_text, is_dangerous_url, kg_slugify,
+    normalize_linkedom_html, sanitize_caption_html,
 };
 use spooky_json::{parse_json, push_i64, push_json_str, push_u64, JsonRef};
 use phantom_koenig as cards;
@@ -160,6 +161,7 @@ pub fn render_mobiledoc(raw: &str) -> String {
                     "image" => {
                         if let Some(src) =
                             payload.and_then(|p| p.get("src")).and_then(|v| v.as_str())
+                            && !is_dangerous_url(src)
                         {
                             out.push_str("<figure class=\"kg-card kg-image-card\"><img src=\"");
                             escape_html_basic(src, &mut out);
@@ -174,11 +176,15 @@ pub fn render_mobiledoc(raw: &str) -> String {
                             out.push('>');
                             if let Some(cap) =
                                 payload.and_then(|p| p.get("caption")).and_then(|v| v.as_str())
-                                && !cap.is_empty() {
+                                && !cap.is_empty()
+                            {
+                                let safe_cap = sanitize_caption_html(cap);
+                                if !safe_cap.is_empty() {
                                     out.push_str("<figcaption>");
-                                    out.push_str(cap);
+                                    out.push_str(&safe_cap);
                                     out.push_str("</figcaption>");
                                 }
+                            }
                             out.push_str("</figure>");
                         }
                     }
@@ -251,6 +257,24 @@ fn render_mobiledoc_markers(
                 }
                 let tag = MarkupTag::from_ascii(tag_raw);
                 let tag_s = tag.as_str();
+                if !matches!(
+                    tag_s,
+                    "a" | "b"
+                        | "strong"
+                        | "i"
+                        | "em"
+                        | "u"
+                        | "s"
+                        | "del"
+                        | "code"
+                        | "sub"
+                        | "sup"
+                        | "mark"
+                        | "span"
+                        | "small"
+                ) {
+                    continue;
+                }
                 out.push('<');
                 out.push_str(tag_s);
                 if tag_s == "a"
@@ -258,11 +282,13 @@ fn render_mobiledoc_markers(
                         let mut k = 0;
                         while k + 1 < attrs.len() {
                             if attrs.get(k).and_then(|v| v.as_str()) == Some("href")
-                                && let Some(href) = attrs.get(k + 1).and_then(|v| v.as_str()) {
-                                    out.push_str(" href=\"");
-                                    escape_html_basic(href, out);
-                                    out.push('"');
-                                }
+                                && let Some(href) = attrs.get(k + 1).and_then(|v| v.as_str())
+                                && !is_dangerous_url(href)
+                            {
+                                out.push_str(" href=\"");
+                                escape_html_basic(href, out);
+                                out.push('"');
+                            }
                             k += 2;
                         }
                     }
@@ -1239,12 +1265,29 @@ impl<'a> LexicalCtx<'a> {
     }
 }
 
+const MAX_LEXICAL_DEPTH: usize = 64;
+
 /// Collects plain text content of a Lexical element node (matching `node.getTextContent()`).
 fn collect_text_content(
     node: JsonRef<'_, '_>,
     out: &mut String,
     err: &mut Option<String>,
 ) -> Option<()> {
+    collect_text_content_depth(node, out, err, 0)
+}
+
+fn collect_text_content_depth(
+    node: JsonRef<'_, '_>,
+    out: &mut String,
+    err: &mut Option<String>,
+    depth: usize,
+) -> Option<()> {
+    if depth >= MAX_LEXICAL_DEPTH {
+        if err.is_none() {
+            *err = Some(String::from("maximum nesting depth exceeded"));
+        }
+        return None;
+    }
     let Some(obj) = node.as_object() else {
         if err.is_none() {
             *err = Some(String::from("invalid inline node (missing type)"));
@@ -1283,7 +1326,7 @@ fn collect_text_content(
         | "link" | "listitem" | "list" => {
             if let Some(children) = children {
                 for child in children {
-                    collect_text_content(child, out, err)?;
+                    collect_text_content_depth(child, out, err, depth + 1)?;
                 }
             }
             Some(())
@@ -1299,6 +1342,13 @@ fn collect_text_content(
 
 /// Returns `Some(true)` iff all text content inside `node` is whitespace, without allocating.
 fn is_node_text_whitespace(node: JsonRef<'_, '_>) -> Option<bool> {
+    is_node_text_whitespace_depth(node, 0)
+}
+
+fn is_node_text_whitespace_depth(node: JsonRef<'_, '_>, depth: usize) -> Option<bool> {
+    if depth >= MAX_LEXICAL_DEPTH {
+        return None;
+    }
     let ntype = node.get("type")?.as_str()?;
     match ntype {
         "extended-text" | "text" | "tk" | "tab" => {
@@ -1314,7 +1364,7 @@ fn is_node_text_whitespace(node: JsonRef<'_, '_>) -> Option<bool> {
         | "link" | "listitem" | "list" => {
             if let Some(children) = node.get("children").and_then(|v| v.as_array()) {
                 for child in children {
-                    if !is_node_text_whitespace(child)? {
+                    if !is_node_text_whitespace_depth(child, depth + 1)? {
                         return Some(false);
                     }
                 }
@@ -1343,6 +1393,7 @@ fn render_text_run<'d, 'a>(
     items: &[InlineItem<'d, 'a>],
     ctx: &mut LexicalCtx<'_>,
     out: &mut String,
+    depth: usize,
 ) -> Option<()> {
     let mut open_formats = [0u32; 8];
     let mut open_len = 0usize;
@@ -1371,14 +1422,14 @@ fn render_text_run<'d, 'a>(
                     escape_html_attr(rel, out);
                     out.push('"');
                 }
-                if !url.is_empty() {
+                if !url.is_empty() && !is_dangerous_url(url) {
                     out.push_str(" href=\"");
                     escape_html_attr(url, out);
                     out.push('"');
                 }
                 out.push('>');
                 if let Some(kids) = children_opt {
-                    render_children_arr(kids, ctx, out)?;
+                    render_children_arr_depth(kids, ctx, out, depth + 1)?;
                 }
                 out.push_str("</a>");
             }
@@ -1533,22 +1584,36 @@ impl<'d, 'a> InlineRunBuf<'d, 'a> {
 }
 
 #[inline]
-fn render_children<'d, 'a>(
+fn render_children_depth<'d, 'a>(
     node: JsonRef<'d, 'a>,
     ctx: &mut LexicalCtx<'_>,
     out: &mut String,
+    depth: usize,
 ) -> Option<()> {
     let Some(children) = node.get("children").and_then(|v| v.as_array()) else {
         return Some(());
     };
-    render_children_arr(children, ctx, out)
+    render_children_arr_depth(children, ctx, out, depth)
 }
 
+#[inline]
 fn render_children_arr<'d, 'a>(
     children: spooky_json::JsonArray<'d, 'a>,
     ctx: &mut LexicalCtx<'_>,
     out: &mut String,
 ) -> Option<()> {
+    render_children_arr_depth(children, ctx, out, 0)
+}
+
+fn render_children_arr_depth<'d, 'a>(
+    children: spooky_json::JsonArray<'d, 'a>,
+    ctx: &mut LexicalCtx<'_>,
+    out: &mut String,
+    depth: usize,
+) -> Option<()> {
+    if depth >= MAX_LEXICAL_DEPTH {
+        return ctx.fail(String::from("maximum nesting depth exceeded"));
+    }
     // Fast path for the super-common single unformatted text child (headings & plain paragraphs).
     if children.len() == 1
         && let Some(child) = children.first()
@@ -1611,18 +1676,18 @@ fn render_children_arr<'d, 'a>(
             "paragraph" | "extended-heading" | "heading" | "extended-quote" | "quote"
             | "aside" | "list" | "listitem" => {
                 if !run.is_empty() {
-                    render_text_run(run.as_slice(), ctx, out)?;
+                    render_text_run(run.as_slice(), ctx, out, depth)?;
                     run.clear();
                 }
                 if let Some(gc) = grand_children {
-                    render_children_arr(gc, ctx, out)?;
+                    render_children_arr_depth(gc, ctx, out, depth + 1)?;
                 }
             }
             _ => return ctx.fail(format!("unknown node type: {ntype}")),
         }
     }
     if !run.is_empty() {
-        render_text_run(run.as_slice(), ctx, out)?;
+        render_text_run(run.as_slice(), ctx, out, depth)?;
     }
     Some(())
 }
@@ -1632,6 +1697,18 @@ fn render_list(
     ctx: &mut LexicalCtx<'_>,
     out: &mut String,
 ) -> Option<()> {
+    render_list_depth(node, ctx, out, 0)
+}
+
+fn render_list_depth(
+    node: JsonRef<'_, '_>,
+    ctx: &mut LexicalCtx<'_>,
+    out: &mut String,
+    depth: usize,
+) -> Option<()> {
+    if depth >= MAX_LEXICAL_DEPTH {
+        return ctx.fail(String::from("maximum nesting depth exceeded"));
+    }
     let tag = node
         .get("tag")
         .and_then(|v| v.as_str())
@@ -1658,7 +1735,7 @@ fn render_list(
             if let Some(list_children) = child.get("children").and_then(|v| v.as_array())
                 && let Some(first) = list_children.first()
                     && first.get("type").and_then(|v| v.as_str()) == Some("list") {
-                        render_list(first, ctx, out)?;
+                        render_list_depth(first, ctx, out, depth + 1)?;
                         if li_open {
                             out.push_str("</li>");
                             li_open = false;
@@ -1669,7 +1746,7 @@ fn render_list(
                 out.push_str("</li>");
             }
             out.push_str("<li>");
-            render_children(child, ctx, out)?;
+            render_children_depth(child, ctx, out, depth + 1)?;
             li_open = true;
         }
         if li_open {
@@ -1810,9 +1887,13 @@ fn render_top_level(
             escape_html_text(code, out);
             out.push_str("</code></pre>");
             if !caption.is_empty() {
-                out.push_str("<figcaption>");
-                normalize_linkedom_html(caption, out);
-                out.push_str("</figcaption></figure>");
+                let safe_caption = sanitize_caption_html(caption);
+                if !safe_caption.is_empty() {
+                    out.push_str("<figcaption>");
+                    normalize_linkedom_html(&safe_caption, out);
+                    out.push_str("</figcaption>");
+                }
+                out.push_str("</figure>");
             }
             Some(())
         }

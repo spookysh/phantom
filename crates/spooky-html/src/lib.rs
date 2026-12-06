@@ -645,11 +645,22 @@ fn match_caption_allowed_attr(tag: &str, lower: &[u8]) -> Option<&'static str> {
 }
 
 fn is_safe_href(raw: &str) -> bool {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.starts_with('/') || trimmed.starts_with('#') {
+    if is_dangerous_url(raw) {
+        return false;
+    }
+    let decoded = decode_sandbox_entities(raw);
+    let mut cleaned = String::with_capacity(decoded.len());
+    for ch in decoded.chars() {
+        let cp = ch as u32;
+        if cp <= 0x20 || (0x7f..=0x9f).contains(&cp) {
+            continue;
+        }
+        cleaned.push(ch);
+    }
+    if cleaned.is_empty() || cleaned.starts_with('/') || cleaned.starts_with('#') {
         return true;
     }
-    let bytes = trimmed.as_bytes();
+    let bytes = cleaned.as_bytes();
     if !bytes[0].is_ascii_alphabetic() {
         return true;
     }
@@ -2851,16 +2862,39 @@ fn is_sandbox_attr_name_valid(lower: &[u8]) -> bool {
 #[inline]
 fn is_drop_with_content_tag(lower: &[u8]) -> bool {
     match lower.len() {
-        3 => lower == b"svg",
+        3 => lower == b"svg" || lower == b"xmp",
         4 => lower == b"math",
-        5 => lower == b"style" || lower == b"embed",
+        5 => matches!(lower, b"style" | b"embed" | b"title" | b"frame"),
         6 => matches!(
             lower,
-            b"script" | b"iframe" | b"object" | b"select" | b"button" | b"applet"
+            b"script" | b"iframe" | b"object" | b"select" | b"button" | b"applet" | b"portal" | b"dialog"
         ),
-        8 => lower == b"textarea" || lower == b"template" || lower == b"noscript",
+        7 => lower == b"noembed" || lower == b"marquee",
+        8 => matches!(
+            lower,
+            b"textarea" | b"template" | b"noscript" | b"noframes" | b"frameset"
+        ),
+        9 => lower == b"plaintext",
         _ => false,
     }
+}
+
+/// HTML5 RAWTEXT/RCDATA elements whose content is parsed verbatim until the very first
+/// matching `</tag>` (never nested, and quotes inside do NOT defer the closing tag).
+#[inline]
+fn is_html_rawtext_tag(lower: &[u8]) -> bool {
+    matches!(
+        lower,
+        b"script"
+            | b"style"
+            | b"textarea"
+            | b"title"
+            | b"xmp"
+            | b"iframe"
+            | b"noembed"
+            | b"noframes"
+            | b"noscript"
+    )
 }
 
 #[inline]
@@ -2876,10 +2910,11 @@ fn is_drop_tag_only(lower: &[u8]) -> bool {
 fn is_url_attr(lower: &[u8]) -> bool {
     match lower.len() {
         3 => lower == b"src",
-        4 => lower == b"href" || lower == b"data" || lower == b"cite",
-        6 => matches!(lower, b"action" | b"poster" | b"usemap" | b"dynsrc" | b"lowsrc"),
+        4 => lower == b"href" || lower == b"data" || lower == b"cite" || lower == b"ping",
+        6 => matches!(lower, b"action" | b"poster" | b"usemap" | b"dynsrc" | b"lowsrc" | b"srcset"),
         8 => lower == b"longdesc",
         10 => lower == b"background" || lower == b"xlink:href",
+        11 => lower == b"imagesrcset",
         _ => false,
     }
 }
@@ -3042,6 +3077,13 @@ fn decode_sandbox_entities<'a>(raw: &'a str) -> Cow<'a, str> {
     Cow::Owned(out)
 }
 
+/// Returns `true` if `raw` resolves (after HTML entity decoding and C0/C1/whitespace stripping)
+/// to a dangerous URL scheme (`javascript:`, `vbscript:`, `file:`, `blob:`, or non-raster `data:`).
+#[inline]
+pub fn is_dangerous_url(raw: &str) -> bool {
+    is_dangerous_sandbox_url(raw)
+}
+
 #[inline]
 fn is_dangerous_sandbox_url(raw: &str) -> bool {
     // Fast path for the 99% common case: clean https://, http://, /, or # URLs without entities or control chars.
@@ -3085,6 +3127,7 @@ fn is_dangerous_sandbox_url_slow(raw: &str) -> bool {
     if prefix.starts_with(b"javascript:")
         || prefix.starts_with(b"vbscript:")
         || prefix.starts_with(b"file:")
+        || prefix.starts_with(b"blob:")
     {
         return true;
     }
@@ -3103,11 +3146,22 @@ fn is_dangerous_sandbox_url_slow(raw: &str) -> bool {
     false
 }
 
+/// Validates a comma-separated `srcset` attribute value, ensuring every candidate URL is safe.
+fn is_dangerous_srcset(raw: &str) -> bool {
+    for part in raw.split(',') {
+        let candidate = part.trim().split_ascii_whitespace().next().unwrap_or("");
+        if !candidate.is_empty() && is_dangerous_sandbox_url(candidate) {
+            return true;
+        }
+    }
+    false
+}
+
 #[inline]
 fn is_dangerous_sandbox_style(raw: &str) -> bool {
     let rb = raw.as_bytes();
-    // Fast zero-copy path: if no `&` entity and no `/*` comment, scan `rb` directly case-insensitively!
-    if simd::find_byte2(rb, b'&', b'/').is_none() {
+    // Fast zero-copy path: if no `&` entity, no `/*` comment, and no `\` CSS escape, scan `rb` directly!
+    if simd::find_byte3(rb, b'&', b'/', b'\\').is_none() {
         let n = rb.len();
         let skip_ws = |mut p: usize| -> usize {
             while p < n && is_sandbox_ws(rb[p]) {
@@ -3186,6 +3240,47 @@ fn is_dangerous_sandbox_style_slow(raw: &str) -> bool {
             } else {
                 break;
             }
+            continue;
+        }
+        if bytes[i] == b'\\' && i + 1 < n {
+            // Decode CSS backslash escapes (`\75 ` -> 'u', `\u` -> 'u') so `\75 rl(...)` cannot evade detection.
+            i += 1;
+            let mut hex_val: u32 = 0;
+            let mut hex_digits = 0usize;
+            while i < n && hex_digits < 6 && bytes[i].is_ascii_hexdigit() {
+                let d = match bytes[i] {
+                    b'0'..=b'9' => (bytes[i] - b'0') as u32,
+                    b'a'..=b'f' => (bytes[i] - b'a' + 10) as u32,
+                    _ => (bytes[i] - b'A' + 10) as u32,
+                };
+                hex_val = (hex_val << 4) | d;
+                hex_digits += 1;
+                i += 1;
+            }
+            if hex_digits > 0 {
+                // CSS Syntax §4.3.7 consumes one optional trailing whitespace after a hex escape.
+                if i < n && is_sandbox_ws(bytes[i]) {
+                    i += 1;
+                }
+                if hex_val > 0 && hex_val < 128 {
+                    let b = (hex_val as u8).to_ascii_lowercase();
+                    if use_heap {
+                        heap_buf.push(b);
+                    } else if len < stack_buf.len() {
+                        stack_buf[len] = b;
+                        len += 1;
+                    }
+                }
+                continue;
+            }
+            let b = bytes[i].to_ascii_lowercase();
+            if use_heap {
+                heap_buf.push(b);
+            } else if len < stack_buf.len() {
+                stack_buf[len] = b;
+                len += 1;
+            }
+            i += 1;
             continue;
         }
         let b = bytes[i].to_ascii_lowercase();
@@ -3360,8 +3455,17 @@ fn write_sanitized_attributes(attr_slice: &str, out: &mut String, name_buf: &mut
         if is_forbidden_attr(lower_name) || !is_sandbox_attr_name_valid(lower_name) {
             continue;
         }
-        if is_url_attr(lower_name) && (!has_value || is_dangerous_sandbox_url(value)) {
-            continue;
+        if is_url_attr(lower_name) {
+            let bad = if !has_value {
+                true
+            } else if lower_name == b"srcset" || lower_name == b"imagesrcset" {
+                is_dangerous_srcset(value)
+            } else {
+                is_dangerous_sandbox_url(value)
+            };
+            if bad {
+                continue;
+            }
         }
         if lower_name == b"style" && is_dangerous_sandbox_style(value) {
             continue;
@@ -3524,6 +3628,14 @@ pub fn sanitize_sandbox_html(html: &str) -> String {
                     .unwrap_or(0);
                 let is_self_closing = trimmed == b'/' || tag_lower == b"embed";
                 if !is_self_closing && tag_lower.len() <= drop_tag_buf.len() {
+                    if is_html_rawtext_tag(tag_lower) {
+                        // HTML5 RAWTEXT/RCDATA elements end at the first matching `</tag>` regardless of quotes/nesting.
+                        if let Some((_, close_end)) = find_closing_tag_ws(bytes, gt + 1, tag_lower) {
+                            i = close_end;
+                            continue;
+                        }
+                        break;
+                    }
                     drop_tag_buf[..tag_lower.len()].copy_from_slice(tag_lower);
                     drop_tag_len = tag_lower.len();
                     drop_depth = 1;

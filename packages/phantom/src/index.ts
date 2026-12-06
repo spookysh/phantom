@@ -54,13 +54,16 @@ export {
   extractExcerpt,
   htmlToLexical,
   htmlToPlaintext,
+  isDangerousHref,
   isLexicalDocument,
   markdownToLexical,
   renderLexical,
   renderLexicalSync,
   renderMobiledoc,
   renderSimpleMarkdown,
-  rewriteLexicalUrls
+  rewriteLexicalUrls,
+  sanitizeHref,
+  sanitizeInlineHtml
 } from "./lexical/index.ts"
 export type { LexicalRenderOptions, LexicalRenderResult } from "./lexical/index.ts"
 

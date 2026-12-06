@@ -70,7 +70,18 @@ export const handlePublicFrontend = (
     const redirects = yield* listRedirects()
     for (const r of redirects) {
       if (r.from_path === pathname || r.from_path.replace(/\/+$/, "") === pathname.replace(/\/+$/, "")) {
-        const target = r.to_path.startsWith("http") ? r.to_path : `${baseUrl}${r.to_path.startsWith("/") ? "" : "/"}${r.to_path}`
+        const rawTo = r.to_path.trim()
+        if (!rawTo || /[\u0000-\u001f\u007f]/.test(rawTo)) continue
+        let target: string
+        if (/^https?:\/\//i.test(rawTo)) {
+          target = rawTo
+        } else if (rawTo.startsWith("/") && !rawTo.startsWith("//") && !rawTo.includes("\\")) {
+          target = `${baseUrl}${rawTo}`
+        } else if (!rawTo.includes(":") && !rawTo.startsWith("//") && !rawTo.includes("\\")) {
+          target = `${baseUrl}/${rawTo}`
+        } else {
+          continue
+        }
         return Response.redirect(target, r.permanent === 1 ? 301 : 302)
       }
     }
@@ -79,30 +90,57 @@ export const handlePublicFrontend = (
     if (pathname.startsWith("/assets/")) {
       const theme = yield* getActiveTheme()
       const assetPath = pathname.slice(1) // "assets/css/screen.css"
-      const content = theme.files[assetPath]
+      if (assetPath.includes("..") || assetPath.includes("\\") || assetPath.includes("\0")) {
+        return new Response("Invalid asset path", { status: 400 })
+      }
+      const content = Object.prototype.hasOwnProperty.call(theme.files, assetPath)
+        ? theme.files[assetPath]
+        : undefined
       if (content !== undefined) {
         const ext = assetPath.split(".").pop()?.toLowerCase() ?? ""
-        return new Response(content, {
-          status: 200,
-          headers: {
-            "content-type": MIME_BY_EXT[ext] ?? "application/octet-stream",
-            "cache-control": "public, max-age=3600"
-          }
-        })
+        const contentType = MIME_BY_EXT[ext] ?? "application/octet-stream"
+        const headers: Record<string, string> = {
+          "content-type": contentType,
+          "cache-control": "public, max-age=3600",
+          "x-content-type-options": "nosniff"
+        }
+        if (ext === "svg" || contentType.startsWith("image/svg")) {
+          headers["content-security-policy"] = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+        }
+        return new Response(content, { status: 200, headers })
       }
       return new Response("Asset not found", { status: 404 })
     }
 
     // 3. Serve uploaded media blobs under /content/images/*
     if (pathname.startsWith("/content/images/")) {
+      let decodedPath = pathname
+      try {
+        decodedPath = decodeURIComponent(pathname)
+      } catch {
+        return new Response("Invalid media path", { status: 400 })
+      }
+      if (
+        !decodedPath.startsWith("/content/images/") ||
+        decodedPath.includes("..") ||
+        decodedPath.includes("\\") ||
+        decodedPath.includes("\0")
+      ) {
+        return new Response("Invalid media path", { status: 400 })
+      }
       const blobs = yield* BlobStore
-      const key = pathname.slice(1)
+      const key = decodedPath.slice(1)
       const blob = yield* blobs.get(key)
       if (blob) {
-        return new Response(blob.stream, {
-          status: 200,
-          headers: { "content-type": blob.contentType, "cache-control": "public, max-age=31536000, immutable" }
-        })
+        const headers: Record<string, string> = {
+          "content-type": blob.contentType,
+          "cache-control": "public, max-age=31536000, immutable",
+          "x-content-type-options": "nosniff"
+        }
+        if (blob.contentType.toLowerCase().startsWith("image/svg") || key.toLowerCase().endsWith(".svg")) {
+          headers["content-security-policy"] = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+        }
+        return new Response(blob.stream, { status: 200, headers })
       }
       return new Response("Media not found", { status: 404 })
     }

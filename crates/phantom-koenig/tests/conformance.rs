@@ -105,7 +105,7 @@ fn audio_video_file_embed_transistor_and_html_cards() {
     assert!(video.contains("kg-video-card") && video.contains("demo.mp4") && video.contains("Demo"), "got: {video}");
 
     let file = render_with(
-        r#"{"type":"file","src":"https://blog.spooky.sh/guide.pdf","fileTitle":"Guide","fileCaption":"PDF","fileName":"guide.pdf","fileSize":1048576}"#,
+        r#"{"type":"file","src":"https://blog.spooky.sh/guide.pdf","fileTitle":"Guide","fileCaption":"PDF","fileName":"guide.pdf","fileSize":204800}"#,
         |n, o| render_file_card(n, o),
     );
     assert!(file.contains("kg-file-card") && file.contains("Guide") && file.contains("guide.pdf"), "got: {file}");
