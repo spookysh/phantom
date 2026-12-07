@@ -1,5 +1,6 @@
 import { Effect } from "effect"
-import { getSiteContext, listPosts, listTags, listUsers } from "../repo.ts"
+import { getAllSettingsMap, getSiteContext, listPosts, listTags, listUsers } from "../repo.ts"
+import { parseRoutesYamlOrDefault, resolvePostUrlPath } from "../routes/index.ts"
 import { escapeXml, normalizeSiteUrl } from "../types.ts"
 import { xmlResponse } from "./utils.ts"
 
@@ -29,18 +30,21 @@ export const handleFeedOrSeo = (url: URL, siteUrl: string) =>
 const escapeCdata = (value: string): string => value.replace(/\]\]>/g, "]]]]><![CDATA[>")
 
     if (p === "/rss") {
-      const [site, postsRes] = yield* Effect.all([
+      const [site, settingsMap, postsRes] = yield* Effect.all([
         getSiteContext(baseUrl),
+        getAllSettingsMap(),
         listPosts({ siteUrl: baseUrl, type: "post", status: "published", limit: 25 })
       ])
+      const routesConfig = parseRoutesYamlOrDefault(settingsMap.routes_yaml)
       const itemsXml = postsRes.posts
         .map((post) => {
+          const postUrl = `${baseUrl}${resolvePostUrlPath(routesConfig, post)}`
           const pubDate = new Date(post.published_at ?? post.created_at).toUTCString()
           const categories = post.tags.map((t) => `<category><![CDATA[${escapeCdata(t.name)}]]></category>`).join("")
           return `<item>
       <title><![CDATA[${escapeCdata(post.title)}]]></title>
       <description><![CDATA[${escapeCdata(post.excerpt)}]]></description>
-      <link>${escapeXml(post.url)}</link>
+      <link>${escapeXml(postUrl)}</link>
       <guid isPermaLink="false">${escapeXml(post.id)}</guid>
       ${categories}
       <pubDate>${pubDate}</pubDate>
@@ -86,15 +90,44 @@ const escapeCdata = (value: string): string => value.replace(/\]\]>/g, "]]]]><![
     }
 
     if (p === "/sitemap-posts.xml") {
-      const res = yield* listPosts({ siteUrl: baseUrl, type: "post", status: "published", limit: 1000 })
-      return xmlResponse(wrapUrlSet(res.posts.map((post) => ({ loc: post.url, lastmod: post.updated_at }))))
+      const [settingsMap, res] = yield* Effect.all([
+        getAllSettingsMap(),
+        listPosts({ siteUrl: baseUrl, type: "post", status: "published", limit: 1000 })
+      ])
+      const routesConfig = parseRoutesYamlOrDefault(settingsMap.routes_yaml)
+      return xmlResponse(
+        wrapUrlSet(
+          res.posts.map((post) => ({
+            loc: `${baseUrl}${resolvePostUrlPath(routesConfig, post)}`,
+            lastmod: post.updated_at
+          }))
+        )
+      )
     }
 
     if (p === "/sitemap-pages.xml") {
-      const res = yield* listPosts({ siteUrl: baseUrl, type: "page", status: "published", limit: 1000 })
-      return xmlResponse(
-        wrapUrlSet([{ loc: `${baseUrl}/` }, ...res.posts.map((page) => ({ loc: page.url, lastmod: page.updated_at }))])
-      )
+      const [settingsMap, res] = yield* Effect.all([
+        getAllSettingsMap(),
+        listPosts({ siteUrl: baseUrl, type: "page", status: "published", limit: 1000 })
+      ])
+      const routesConfig = parseRoutesYamlOrDefault(settingsMap.routes_yaml)
+      const seen = new Set<string>([`${baseUrl}/`])
+      const entries: Array<{ readonly loc: string; readonly lastmod?: string }> = [{ loc: `${baseUrl}/` }]
+      for (const route of routesConfig.routes) {
+        const loc = `${baseUrl}${route.path}`
+        if (!seen.has(loc)) {
+          seen.add(loc)
+          entries.push({ loc })
+        }
+      }
+      for (const page of res.posts) {
+        const loc = `${baseUrl}${resolvePostUrlPath(routesConfig, page)}`
+        if (!seen.has(loc)) {
+          seen.add(loc)
+          entries.push({ loc, lastmod: page.updated_at })
+        }
+      }
+      return xmlResponse(wrapUrlSet(entries))
     }
 
     if (p === "/sitemap-tags.xml") {

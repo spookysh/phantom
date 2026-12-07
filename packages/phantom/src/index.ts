@@ -69,18 +69,48 @@ export type { LexicalRenderOptions, LexicalRenderResult } from "./lexical/index.
 
 export {
   STARTER_THEMES,
+  buildGhostHeadHtml,
   getStarterTheme,
   renderThemeTemplate,
+  resolveGhostTemplate,
   validateTheme
 } from "./theme/index.ts"
 export type {
   GScanIssue,
   GScanReport,
+  GhostHeadOptions,
   StarterThemeBundle,
   ThemePaginationContext,
   ThemeRenderData,
   ThemeSiteContext
 } from "./theme/index.ts"
+
+export {
+  DEFAULT_TAXONOMIES,
+  EMPTY_ROUTES_CONFIG,
+  RoutesYamlParseError,
+  collectRoutesManifestPaths,
+  computeHreflangAlternates,
+  detectRouteLocale,
+  formatCollectionPermalink,
+  matchCollectionIndex,
+  matchCollectionPost,
+  matchStaticRoute,
+  normalizeRoutePath,
+  parseRoutesYaml,
+  parseRoutesYamlOrDefault,
+  resolvePostCollection,
+  resolvePostUrlPath
+} from "./routes/index.ts"
+export type {
+  CollectionConfig,
+  CollectionIndexMatch,
+  CollectionPostMatch,
+  HreflangAlternate,
+  ParsedRoutesConfig,
+  StaticRouteConfig,
+  TaxonomiesConfig
+} from "./routes/index.ts"
 
 export {
   PhantomHookRegistry,

@@ -1,7 +1,9 @@
 import type { AST } from "@handlebars/parser"
 import dayjs from "dayjs"
+import { Option, Schema } from "effect"
 import { isDangerousHref, sanitizeHref } from "../lexical/index.ts"
 import { compilePostNqlPredicate } from "../nql/index.ts"
+import type { HreflangAlternate } from "../routes/index.ts"
 import {
   escapeHtml,
   type PhantomAuthorApi,
@@ -66,6 +68,8 @@ export interface ThemeRenderData {
   readonly metaDescription?: string | null
   readonly ghostHeadHtml: string
   readonly ghostFootHtml: string
+  readonly locale?: string
+  readonly paginationBasePath?: string
   readonly post?: PhantomPostHydrated
   readonly page?: PhantomPostHydrated
   readonly posts?: ReadonlyArray<PhantomPostHydrated>
@@ -75,6 +79,140 @@ export interface ThemeRenderData {
   readonly allPosts?: ReadonlyArray<PhantomPostHydrated>
   readonly allTags?: ReadonlyArray<PhantomTagApi>
   readonly allAuthors?: ReadonlyArray<PhantomAuthorApi>
+}
+
+export interface GhostHeadOptions {
+  readonly siteTitle: string
+  readonly siteUrl: string
+  readonly title: string
+  readonly description: string
+  readonly canonicalUrl: string
+  readonly ogType?: "website" | "article"
+  readonly ogImage?: string | null
+  readonly twitterTitle?: string | null
+  readonly twitterDescription?: string | null
+  readonly twitterImage?: string | null
+  readonly alternates?: ReadonlyArray<HreflangAlternate>
+  readonly generator?: string
+  readonly themeName?: string
+  readonly siteHead?: string | null
+  readonly postHead?: string | null
+}
+
+/**
+ * Builds canonical `{{ghost_head}}` HTML with SEO meta, canonical link, OG/Twitter cards,
+ * RSS discovery, `hreflang` alternates, generator tag, and site/post code injection.
+ */
+export const buildGhostHeadHtml = (opts: GhostHeadOptions): string => {
+  const baseUrl = normalizeSiteUrl(opts.siteUrl)
+  const ogType = opts.ogType ?? "website"
+  const ogImage = opts.ogImage && !isDangerousHref(opts.ogImage) ? opts.ogImage : null
+  const twImage =
+    opts.twitterImage && !isDangerousHref(opts.twitterImage) ? opts.twitterImage : ogImage
+  const generator = opts.generator ?? "Phantom 6.80"
+  const generatorTag = opts.themeName
+    ? `<meta name="generator" content="${escapeHtml(generator)}" data-theme="${escapeHtml(opts.themeName)}">`
+    : `<meta name="generator" content="${escapeHtml(generator)}">`
+
+  const lines: string[] = [
+    `<meta name="description" content="${escapeHtml(opts.description)}">`,
+    `<link rel="canonical" href="${escapeHtml(opts.canonicalUrl)}">`,
+    `<meta property="og:site_name" content="${escapeHtml(opts.siteTitle)}">`,
+    `<meta property="og:type" content="${escapeHtml(ogType)}">`,
+    `<meta property="og:title" content="${escapeHtml(opts.title)}">`,
+    `<meta property="og:description" content="${escapeHtml(opts.description)}">`,
+    `<meta property="og:url" content="${escapeHtml(opts.canonicalUrl)}">`
+  ]
+  if (ogImage) {
+    lines.push(`<meta property="og:image" content="${escapeHtml(ogImage)}">`)
+  }
+  lines.push(
+    `<meta name="twitter:card" content="${twImage ? "summary_large_image" : "summary"}">`,
+    `<meta name="twitter:title" content="${escapeHtml(opts.twitterTitle ?? opts.title)}">`,
+    `<meta name="twitter:description" content="${escapeHtml(opts.twitterDescription ?? opts.description)}">`
+  )
+  if (twImage) {
+    lines.push(`<meta name="twitter:image" content="${escapeHtml(twImage)}">`)
+  }
+  lines.push(
+    `<link rel="alternate" type="application/rss+xml" title="${escapeHtml(opts.siteTitle)}" href="${escapeHtml(baseUrl)}/rss/">`
+  )
+  if (opts.alternates && opts.alternates.length > 0) {
+    for (const alt of opts.alternates) {
+      lines.push(
+        `<link rel="alternate" hreflang="${escapeHtml(alt.hreflang)}" href="${escapeHtml(alt.href)}">`
+      )
+    }
+  }
+  lines.push(generatorTag)
+  if (opts.siteHead) lines.push(opts.siteHead)
+  if (opts.postHead) lines.push(opts.postHead)
+  return lines.filter(Boolean).join("\n")
+}
+
+/**
+ * Resolves the first existing Ghost theme template from an ordered fallback candidate list
+ * (e.g. `["custom-doc", "post-intro", "post"]` or `["home", "index"]`).
+ */
+export const resolveGhostTemplate = (
+  themeFiles: Readonly<Record<string, string>>,
+  candidates: ReadonlyArray<string | null | undefined>,
+  fallback = "index"
+): string => {
+  const hasTemplate = (name: string): boolean => {
+    const clean = name.replace(/^\.?\//, "").replace(/\.hbs$/i, "")
+    return Boolean(
+      themeFiles[`${clean}.hbs`] ??
+        themeFiles[clean] ??
+        themeFiles[`./${clean}.hbs`] ??
+        themeFiles[`./${clean}`]
+    )
+  }
+  for (const candidate of candidates) {
+    if (!candidate) continue
+    const trimmed = candidate.trim()
+    if (!trimmed) continue
+    if (hasTemplate(trimmed)) {
+      return trimmed.replace(/^\.?\//, "").replace(/\.hbs$/i, "")
+    }
+  }
+  return fallback
+}
+
+const LocaleDictionarySchema = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String))
+const themeLocalesCache = new WeakMap<
+  Readonly<Record<string, string>>,
+  Map<string, Readonly<Record<string, string>>>
+>()
+
+const loadLocaleDictionary = (
+  themeFiles: Readonly<Record<string, string>>,
+  locale: string
+): Readonly<Record<string, string>> => {
+  let byLocale = themeLocalesCache.get(themeFiles)
+  if (!byLocale) {
+    byLocale = new Map()
+    themeLocalesCache.set(themeFiles, byLocale)
+  }
+  const key = locale.toLowerCase()
+  const cached = byLocale.get(key)
+  if (cached) return cached
+
+  const baseLang = key.split("-")[0] ?? key
+  const raw =
+    themeFiles[`locales/${key}.json`] ??
+    themeFiles[`./locales/${key}.json`] ??
+    themeFiles[`locales/${baseLang}.json`] ??
+    themeFiles[`./locales/${baseLang}.json`]
+
+  if (!raw) {
+    byLocale.set(key, {})
+    return {}
+  }
+  const decoded = Schema.decodeUnknownOption(LocaleDictionarySchema)(raw)
+  const dict = Option.isSome(decoded) ? decoded.value : {}
+  byLocale.set(key, dict)
+  return dict
 }
 
 const MAX_LAYOUT_DEPTH = 8
@@ -94,8 +232,17 @@ const formatRelativeTime = (date: dayjs.Dayjs): string => {
   return years === 1 ? "a year ago" : `${years} years ago`
 }
 
-const buildPhantomThemeHelpers = (data: ThemeRenderData): Record<string, HelperFn> => {
+const buildPhantomThemeHelpers = (
+  data: ThemeRenderData,
+  themeFiles: Readonly<Record<string, string>>
+): Record<string, HelperFn> => {
   const siteUrl = normalizeSiteUrl(data.site.url)
+  const effectiveLocale = (data.locale ?? data.site.locale ?? "en").trim() || "en"
+  const localeDict = loadLocaleDictionary(themeFiles, effectiveLocale)
+  const fallbackEnDict = effectiveLocale.toLowerCase() === "en" ? localeDict : loadLocaleDictionary(themeFiles, "en")
+  const paginationPrefix = data.paginationBasePath
+    ? data.paginationBasePath.replace(/\/+$/, "")
+    : ""
   const helpers = Object.assign(
     Object.create(null) as Record<string, HelperFn>,
     BUILTIN_HELPERS,
@@ -273,7 +420,18 @@ const buildPhantomThemeHelpers = (data: ThemeRenderData): Record<string, HelperF
     return String(hash.plural ?? "% items").replace("%", String(n))
   }
 
-  helpers.t = (...args: unknown[]) => String(args.length > 1 ? args[0] ?? "" : "")
+  helpers.t = (...args: unknown[]) => {
+    const options = args[args.length - 1] as HelperOptions | undefined
+    const key = String(args.length > 1 ? args[0] ?? "" : "")
+    const template =
+      (Object.prototype.hasOwnProperty.call(localeDict, key) ? localeDict[key] : undefined) ??
+      (Object.prototype.hasOwnProperty.call(fallbackEnDict, key) ? fallbackEnDict[key] : undefined) ??
+      key
+    const hash = options?.hash ?? {}
+    return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (_m, name: string) =>
+      Object.prototype.hasOwnProperty.call(hash, name) ? String(hash[name] ?? "") : `{${name}}`
+    )
+  }
 
   helpers.concat = (...args: unknown[]) => args.slice(0, -1).map((a) => String(a ?? "")).join("")
 
@@ -297,18 +455,19 @@ const buildPhantomThemeHelpers = (data: ThemeRenderData): Record<string, HelperF
 
   helpers.page_url = (...args: unknown[]) => {
     const pageNum = Number(args.length > 1 ? args[0] : 1)
-    if (!Number.isFinite(pageNum) || pageNum <= 1) return "/"
-    return `/page/${Math.floor(pageNum)}/`
+    if (!Number.isFinite(pageNum) || pageNum <= 1) return paginationPrefix ? `${paginationPrefix}/` : "/"
+    return `${paginationPrefix}/page/${Math.floor(pageNum)}/`
   }
 
   helpers.pagination = () => {
     const p = data.pagination
     if (!p || p.pages <= 1) return ""
+    const page1Href = paginationPrefix ? `${paginationPrefix}/` : "/"
     const prevLink = p.prev
-      ? `<a class="newer-posts" href="${p.prev === 1 ? "/" : `/page/${p.prev}/`}">&larr; Newer Posts</a>`
+      ? `<a class="newer-posts" href="${p.prev === 1 ? page1Href : `${paginationPrefix}/page/${p.prev}/`}">&larr; Newer Posts</a>`
       : `<span></span>`
     const nextLink = p.next
-      ? `<a class="older-posts" href="/page/${p.next}/">Older Posts &rarr;</a>`
+      ? `<a class="older-posts" href="${paginationPrefix}/page/${p.next}/">Older Posts &rarr;</a>`
       : `<span></span>`
     return new SafeString(
       `<nav class="pagination" role="navigation">${prevLink}<span class="page-number">Page ${p.page} of ${p.pages}</span>${nextLink}</nav>`
@@ -477,7 +636,7 @@ export const renderThemeTemplate = (
   templateName: string,
   data: ThemeRenderData
 ): string => {
-  const helpers = buildPhantomThemeHelpers(data)
+  const helpers = buildPhantomThemeHelpers(data, themeFiles)
   const partials = getCompiledPartials(themeFiles)
 
   const lookup = (name: string): string | undefined =>
@@ -503,6 +662,7 @@ export const renderThemeTemplate = (
 
   const safeSite: ThemeSiteContext = {
     ...data.site,
+    locale: (data.locale ?? data.site.locale ?? "en").trim() || "en",
     accent_color: sanitizeCssColor(data.site.accent_color),
     logo: data.site.logo && !isDangerousHref(data.site.logo) ? data.site.logo : null,
     icon: data.site.icon && !isDangerousHref(data.site.icon) ? data.site.icon : null,
