@@ -263,8 +263,25 @@ const evalAstOnPost = (ast: NqlAst, post: PhantomPostHydrated): boolean => {
   return matchScalarOp(value, expr)
 }
 
-/** Compiles an NQL filter expression into an in-memory predicate over hydrated posts. */
+const NQL_PREDICATE_CACHE_MAX = 256
+const nqlPredicateCache = new Map<string, (post: PhantomPostHydrated) => boolean>()
+
+/** Compiles an NQL filter expression into a cached in-memory predicate over hydrated posts. */
 export const compilePostNqlPredicate = (filter: string): ((post: PhantomPostHydrated) => boolean) => {
+  const cached = nqlPredicateCache.get(filter)
+  if (cached) {
+    if (nqlPredicateCache.size > 1) {
+      nqlPredicateCache.delete(filter)
+      nqlPredicateCache.set(filter, cached)
+    }
+    return cached
+  }
   const ast = parseNql(filter)
-  return (post) => evalAstOnPost(ast, post)
+  const pred = (post: PhantomPostHydrated): boolean => evalAstOnPost(ast, post)
+  if (nqlPredicateCache.size >= NQL_PREDICATE_CACHE_MAX) {
+    const oldest = nqlPredicateCache.keys().next().value
+    if (oldest !== undefined) nqlPredicateCache.delete(oldest)
+  }
+  nqlPredicateCache.set(filter, pred)
+  return pred
 }

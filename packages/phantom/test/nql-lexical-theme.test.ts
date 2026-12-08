@@ -1,17 +1,24 @@
 import { describe, expect, test } from "bun:test"
 import {
+  GHOST_CARDS_CSS,
+  GHOST_CARDS_JS,
   STARTER_THEMES,
   buildGhostHeadHtml,
   compilePostNqlPredicate,
   compilePostNqlToSql,
   estimateReadingTime,
+  hasExplicitRouteTemplate,
   htmlToPlaintext,
   markdownToLexical,
   parseNql,
+  parseRoutesYamlOrDefault,
   renderLexical,
   renderMobiledoc,
   renderThemeTemplate,
   rewriteLexicalUrls,
+  sanitizeCssColor,
+  sanitizeGhostFontName,
+  themeUsesCardAssets,
   validateTheme
 } from "../src/index.ts"
 import type { PhantomPostHydrated } from "../src/types.ts"
@@ -533,5 +540,214 @@ describe("GScan Validation & Handlebars Starter Themes", () => {
     expect(postHtml).toContain('class="prev"')
     expect(postHtml).toContain("Older Dispatch")
     expect(postHtml).toContain("https://x.com/spookysh")
+  })
+
+  test("visual-polish parity: {{t}} empty-string locale fallback, @custom overrides, card_assets, and Ghost typography fonts", () => {
+    const themeFiles: Record<string, string> = {
+      "package.json": JSON.stringify({
+        name: "visual-theme",
+        version: "1.0.0",
+        engines: { ghost: ">=5.0.0" },
+        config: {
+          card_assets: true,
+          custom: {
+            header_style: { type: "select", options: ["Landing", "Magazine"], default: "Landing" },
+            background_color: { type: "color", default: "#ffffff" }
+          }
+        }
+      }),
+      "locales/en.json": JSON.stringify({
+        Subscribe: "",
+        "Sign in": "",
+        "1 min read": "",
+        "% min read": ""
+      }),
+      "locales/fr.json": JSON.stringify({
+        Subscribe: "S'abonner",
+        "Sign in": "Se connecter",
+        "% min read": "% min de lecture"
+      }),
+      "default.hbs":
+        "<!doctype html><html><head>{{ghost_head}}</head><body class=\"{{body_class}}\" data-hdr=\"{{@custom.header_style}}\" data-bg=\"{{@custom.background_color}}\"><a class=\"sub\">{{t \"Subscribe\"}}</a><a class=\"in\">{{t \"Sign in\"}}</a>{{{body}}}</body></html>",
+      "index.hbs":
+        "{{!< default}}{{#foreach posts}}<span>{{reading_time minute=(t \"1 min read\") minutes=(t \"% min read\")}}</span>{{/foreach}}"
+    }
+
+    expect(themeUsesCardAssets(themeFiles)).toBe(true)
+    expect(
+      themeUsesCardAssets({
+        "package.json": JSON.stringify({ config: { card_assets: false } })
+      })
+    ).toBe(false)
+    expect(
+      themeUsesCardAssets({
+        "package.json": JSON.stringify({ config: { card_assets: { exclude: ["gallery"] } } })
+      })
+    ).toBe(true)
+    expect(GHOST_CARDS_CSS).toContain(".kg-bookmark-container")
+    expect(GHOST_CARDS_CSS).toContain(".kg-callout-card")
+    expect(GHOST_CARDS_CSS).toContain(".kg-toggle-card")
+    expect(GHOST_CARDS_JS).toContain("data-kg-toggle-state")
+
+    const headHtml = buildGhostHeadHtml({
+      siteTitle: "Visual Press",
+      siteUrl: "https://visual.example.test",
+      title: "Visual Press",
+      description: "Visual parity test",
+      canonicalUrl: "https://visual.example.test/",
+      accentColor: "#ff6600",
+      titleFont: "Playfair Display",
+      bodyFont: "Poppins",
+      includeCardAssets: true
+    })
+    expect(headHtml).toContain("/public/cards.min.css")
+    expect(headHtml).toContain("/public/cards.min.js")
+    expect(headHtml).toContain("fonts.googleapis.com/css2?family=Playfair+Display")
+    expect(headHtml).toContain("family=Poppins")
+    expect(headHtml).toContain("--gh-font-heading: 'Playfair Display', Georgia, serif;")
+    expect(headHtml).toContain("--gh-font-body: 'Poppins'")
+
+    const enHtml = renderThemeTemplate(themeFiles, "index", {
+      site: {
+        title: "Visual Press",
+        description: "Visual parity test",
+        url: "https://visual.example.test",
+        logo: null,
+        icon: null,
+        cover_image: null,
+        accent_color: "#ff6600",
+        title_font: "Playfair Display",
+        body_font: "Poppins",
+        locale: "en",
+        timezone: "UTC",
+        navigation: [],
+        secondary_navigation: [],
+        twitter: null,
+        facebook: null
+      },
+      contexts: ["home", "index"],
+      metaTitle: "Visual Press",
+      ghostHeadHtml: headHtml,
+      ghostFootHtml: "",
+      customSettings: { background_color: "#181716", header_style: undefined },
+      posts: [samplePost({ reading_time: 5 })]
+    })
+    expect(enHtml).toContain('class="home-template gh-font-heading-playfair-display gh-font-body-poppins"')
+    expect(enHtml).toContain('data-hdr="Landing"')
+    expect(enHtml).toContain('data-bg="#181716"')
+    expect(enHtml).toContain('<a class="sub">Subscribe</a>')
+    expect(enHtml).toContain('<a class="in">Sign in</a>')
+    expect(enHtml).toContain("<span>5 min read</span>")
+
+    const frHtml = renderThemeTemplate(themeFiles, "index", {
+      site: {
+        title: "Visual Press",
+        description: "Visual parity test",
+        url: "https://visual.example.test",
+        logo: null,
+        icon: null,
+        cover_image: null,
+        accent_color: "#ff6600",
+        locale: "fr",
+        timezone: "UTC",
+        navigation: [],
+        secondary_navigation: [],
+        twitter: null,
+        facebook: null
+      },
+      contexts: ["home", "index"],
+      metaTitle: "Visual Press",
+      ghostHeadHtml: headHtml,
+      ghostFootHtml: "",
+      posts: [samplePost({ reading_time: 5 })]
+    })
+    expect(frHtml).toContain('<a class="sub">S&#x27;abonner</a>')
+    expect(frHtml).toContain("<span>5 min de lecture</span>")
+  })
+
+  test("hardens CSS/font injection in buildGhostHeadHtml, body_class, and @site context, and tracks explicit routes.yaml templates", () => {
+    expect(sanitizeCssColor("#15171a")).toBe("#15171a")
+    expect(sanitizeCssColor("#fff")).toBe("#fff")
+    expect(sanitizeCssColor("rgb(255, 0, 128)")).toBe("rgb(255, 0, 128)")
+    expect(sanitizeCssColor("#ff0000; } body { display: none")).toBeNull()
+    expect(sanitizeCssColor("rgb(url(https://evil.test))")).toBeNull()
+    expect(sanitizeCssColor("</style><script>alert(1)</script>")).toBeNull()
+
+    expect(sanitizeGhostFontName("Playfair Display")).toBe("Playfair Display")
+    expect(sanitizeGhostFontName("Playfair   Display")).toBe("Playfair Display")
+    expect(sanitizeGhostFontName("theme_default")).toBeNull()
+    expect(sanitizeGhostFontName("Inter\n} body { background: red")).toBeNull()
+    expect(sanitizeGhostFontName("Inter'; } </style><script>alert(1)</script>")).toBeNull()
+    expect(sanitizeGhostFontName("Roboto\" onload=\"alert(1)")).toBeNull()
+
+    const head = buildGhostHeadHtml({
+      siteTitle: "Safe Site",
+      siteUrl: "https://safe.example.test",
+      title: "Safe Site",
+      description: "Desc",
+      canonicalUrl: "https://safe.example.test/",
+      accentColor: "#ff0000; } body { background: url(https://evil.test); }",
+      titleFont: "Inter\n} </style><script>alert(1)</script>",
+      bodyFont: "Lora' ); } .x {"
+    })
+    expect(head).not.toContain("--ghost-accent-color")
+    expect(head).not.toContain("fonts.googleapis.com")
+    expect(head).not.toContain("--gh-font-heading")
+    expect(head).not.toContain("--gh-font-body")
+    expect(head).not.toContain("<script>alert(1)</script>")
+
+    const tplHtml = renderThemeTemplate(
+      {
+        "index.hbs": `<body class="{{body_class}}" data-tf="{{@site.title_font}}" data-bf="{{@site.body_font}}">OK</body>`
+      },
+      "index",
+      {
+        site: {
+          title: "Safe Site",
+          description: "Desc",
+          url: "https://safe.example.test",
+          logo: null,
+          icon: null,
+          cover_image: null,
+          accent_color: "#ff0000; }",
+          title_font: "Inter\n<script>",
+          body_font: "Poppins'\"",
+          locale: "en",
+          timezone: "UTC",
+          navigation: [],
+          secondary_navigation: [],
+          twitter: null,
+          facebook: null
+        },
+        contexts: ["home"],
+        metaTitle: "Safe Site",
+        ghostHeadHtml: "",
+        ghostFootHtml: ""
+      }
+    )
+    expect(tplHtml).toBe(`<body class="home-template" data-tf="" data-bf="">OK</body>`)
+
+    const routesCfg = parseRoutesYamlOrDefault(`
+routes:
+  /about/:
+    data: page.about
+  /landing/: custom-landing
+collections:
+  /:
+    permalink: /{slug}/
+    template: custom-home
+  /blog/:
+    permalink: /blog/{slug}/
+`)
+    const aboutRoute = routesCfg.routes.find((r) => r.path === "/about/")
+    const landingRoute = routesCfg.routes.find((r) => r.path === "/landing/")
+    const rootCol = routesCfg.collections.find((c) => c.path === "/")
+    const blogCol = routesCfg.collections.find((c) => c.path === "/blog/")
+    expect(hasExplicitRouteTemplate(aboutRoute)).toBe(false)
+    expect(hasExplicitRouteTemplate(landingRoute)).toBe(true)
+    expect(landingRoute?.template).toBe("custom-landing")
+    expect(hasExplicitRouteTemplate(rootCol)).toBe(true)
+    expect(rootCol?.template).toBe("custom-home")
+    expect(hasExplicitRouteTemplate(blogCol)).toBe(false)
   })
 })

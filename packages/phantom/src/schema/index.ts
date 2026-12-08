@@ -111,6 +111,14 @@ export const ThemeDescriptorSchema = Schema.Struct({
 })
 export type ThemeDescriptor = typeof ThemeDescriptorSchema.Type
 
+export const CustomThemeSettingValueSchema = Schema.Union([
+  Schema.String,
+  Schema.Boolean,
+  Schema.Number,
+  Schema.Null
+])
+export type CustomThemeSettingValue = typeof CustomThemeSettingValueSchema.Type
+
 export const SiteSettingsSchema = Schema.Struct({
   siteId: Schema.String,
   title: Schema.String,
@@ -122,6 +130,9 @@ export const SiteSettingsSchema = Schema.Struct({
   iconUrl: Schema.NullOr(Schema.String),
   coverImageUrl: Schema.NullOr(Schema.String),
   accentColor: Schema.NullOr(Schema.String),
+  titleFont: Schema.optional(Schema.NullOr(Schema.String)),
+  bodyFont: Schema.optional(Schema.NullOr(Schema.String)),
+  customThemeSettings: Schema.optional(Schema.Record(Schema.String, CustomThemeSettingValueSchema)),
   navigationPrimary: Schema.Array(Schema.Struct({ label: Schema.String, url: Schema.String })),
   navigationSecondary: Schema.Array(Schema.Struct({ label: Schema.String, url: Schema.String })),
   codeInjectionHead: Schema.NullOr(Schema.String),

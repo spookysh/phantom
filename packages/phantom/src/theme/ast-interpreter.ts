@@ -104,7 +104,14 @@ const MAX_AST_CACHE = 512
 
 export const parseTemplateSource = (source: string, name = "(template)"): ParsedTemplate => {
   const cached = astCache.get(source)
-  if (cached) return cached
+  if (cached) {
+    // True LRU promotion so hot templates/partials stay resident
+    if (astCache.size > 1) {
+      astCache.delete(source)
+      astCache.set(source, cached)
+    }
+    return cached
+  }
 
   let layout: string | null = null
   const cleaned = source.replace(LAYOUT_OR_COMMENT_RE, (full, target?: string) => {

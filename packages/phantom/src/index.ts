@@ -68,11 +68,17 @@ export {
 export type { LexicalRenderOptions, LexicalRenderResult } from "./lexical/index.ts"
 
 export {
+  GHOST_CARDS_CSS,
+  GHOST_CARDS_JS,
   STARTER_THEMES,
   buildGhostHeadHtml,
   getStarterTheme,
+  normalizeGhostFontSlug,
   renderThemeTemplate,
   resolveGhostTemplate,
+  sanitizeCssColor,
+  sanitizeGhostFontName,
+  themeUsesCardAssets,
   validateTheme
 } from "./theme/index.ts"
 export type {
@@ -93,6 +99,7 @@ export {
   computeHreflangAlternates,
   detectRouteLocale,
   formatCollectionPermalink,
+  hasExplicitRouteTemplate,
   matchCollectionIndex,
   matchCollectionPost,
   matchStaticRoute,

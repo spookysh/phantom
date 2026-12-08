@@ -26,6 +26,13 @@ export interface CollectionConfig {
   readonly order?: string
 }
 
+const explicitTemplateConfigs = new WeakSet<StaticRouteConfig | CollectionConfig>()
+
+/** Returns true when a `routes.yaml` route or collection explicitly declared a `template:` property. */
+export const hasExplicitRouteTemplate = (
+  cfg: StaticRouteConfig | CollectionConfig | null | undefined
+): boolean => (cfg ? explicitTemplateConfigs.has(cfg) : false)
+
 export interface TaxonomiesConfig {
   readonly tag: string
   readonly author: string
@@ -216,8 +223,9 @@ const parseRoutesYamlSync = (yaml: string): ParsedRoutesConfig => {
   const routes: StaticRouteConfig[] = []
   for (const [rawPath, props] of routeMap.entries()) {
     const path = normalizeRoutePath(rawPath)
-    const template = props.template?.trim() || "index"
-    routes.push({
+    const explicitTpl = props.template?.trim()
+    const template = explicitTpl || "index"
+    const routeObj: StaticRouteConfig = {
       path,
       template,
       ...(props.data ? { data: props.data.trim() } : {}),
@@ -227,7 +235,9 @@ const parseRoutesYamlSync = (yaml: string): ParsedRoutesConfig => {
         : {}),
       ...(props.controller ? { controller: props.controller.trim() } : {}),
       ...(props.content_type ? { contentType: props.content_type.trim() } : {})
-    })
+    }
+    if (explicitTpl) explicitTemplateConfigs.add(routeObj)
+    routes.push(routeObj)
   }
 
   const collections: CollectionConfig[] = []
@@ -235,8 +245,9 @@ const parseRoutesYamlSync = (yaml: string): ParsedRoutesConfig => {
     const path = normalizeRoutePath(rawPath)
     const defaultPermalink = path === "/" ? "/{slug}/" : `${path}{slug}/`
     const permalink = normalizeRoutePath(props.permalink?.trim() || defaultPermalink)
-    const template = props.template?.trim() || "index"
-    collections.push({
+    const explicitTpl = props.template?.trim()
+    const template = explicitTpl || "index"
+    const colObj: CollectionConfig = {
       path,
       permalink,
       template,
@@ -245,7 +256,9 @@ const parseRoutesYamlSync = (yaml: string): ParsedRoutesConfig => {
         ? { limit: parseOptionalPositiveInt(props.limit)! }
         : {}),
       ...(props.order ? { order: props.order.trim() } : {})
-    })
+    }
+    if (explicitTpl) explicitTemplateConfigs.add(colObj)
+    collections.push(colObj)
   }
 
   return {
@@ -275,16 +288,51 @@ export const parseRoutesYaml = (
           })
   })
 
+const ROUTES_YAML_CACHE_MAX = 128
+const routesYamlCache = new Map<string, ParsedRoutesConfig>()
+const PAGE_REGEX_CACHE_MAX = 256
+const pageRegexCache = new Map<string, RegExp>()
+const PERMALINK_REGEX_CACHE_MAX = 256
+const permalinkRegexCache = new Map<string, RegExp>()
+
+const getCollectionPageRegex = (prefix: string): RegExp => {
+  const cached = pageRegexCache.get(prefix)
+  if (cached) return cached
+  const escapedPrefix = prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  const re = new RegExp(`^${escapedPrefix}/page/(\\d+)/$`)
+  if (pageRegexCache.size >= PAGE_REGEX_CACHE_MAX) {
+    const oldest = pageRegexCache.keys().next().value
+    if (oldest !== undefined) pageRegexCache.delete(oldest)
+  }
+  pageRegexCache.set(prefix, re)
+  return re
+}
+
 /**
  * Synchronous convenience wrapper that falls back to `EMPTY_ROUTES_CONFIG` on empty or malformed YAML.
  */
 export const parseRoutesYamlOrDefault = (yaml: string | null | undefined): ParsedRoutesConfig => {
   if (!yaml || !yaml.trim()) return EMPTY_ROUTES_CONFIG
-  try {
-    return parseRoutesYamlSync(yaml)
-  } catch {
-    return EMPTY_ROUTES_CONFIG
+  const cached = routesYamlCache.get(yaml)
+  if (cached) {
+    if (routesYamlCache.size > 1) {
+      routesYamlCache.delete(yaml)
+      routesYamlCache.set(yaml, cached)
+    }
+    return cached
   }
+  let parsed: ParsedRoutesConfig
+  try {
+    parsed = parseRoutesYamlSync(yaml)
+  } catch {
+    parsed = EMPTY_ROUTES_CONFIG
+  }
+  if (routesYamlCache.size >= ROUTES_YAML_CACHE_MAX) {
+    const oldest = routesYamlCache.keys().next().value
+    if (oldest !== undefined) routesYamlCache.delete(oldest)
+  }
+  routesYamlCache.set(yaml, parsed)
+  return parsed
 }
 
 /**
@@ -314,8 +362,7 @@ export const matchCollectionIndex = (
       return { collection, page: 1 }
     }
     const prefix = collection.path === "/" ? "" : collection.path.replace(/\/+$/, "")
-    const escapedPrefix = prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-    const pageMatch = new RegExp(`^${escapedPrefix}/page/(\\d+)/$`).exec(norm)
+    const pageMatch = getCollectionPageRegex(prefix).exec(norm)
     if (pageMatch) {
       const page = Math.max(1, Number.parseInt(pageMatch[1]!, 10))
       return { collection, page }
@@ -390,6 +437,8 @@ export const resolvePostUrlPath = (
 }
 
 const buildPermalinkRegex = (permalink: string): RegExp => {
+  const cached = permalinkRegexCache.get(permalink)
+  if (cached) return cached
   const norm = normalizeRoutePath(permalink)
   const pattern = norm
     .replace(/[.*+?^${}()|[\]\\]/g, (m) => (m === "{" || m === "}" ? m : `\\${m}`))
@@ -400,7 +449,13 @@ const buildPermalinkRegex = (permalink: string): RegExp => {
     .replace(/\{day\}/g, "(?<day>\\d{2})")
     .replace(/\{primary_tag\}/g, "(?<primary_tag>[^/]+)")
     .replace(/\{primary_author\}/g, "(?<primary_author>[^/]+)")
-  return new RegExp(`^${pattern}$`)
+  const re = new RegExp(`^${pattern}$`)
+  if (permalinkRegexCache.size >= PERMALINK_REGEX_CACHE_MAX) {
+    const oldest = permalinkRegexCache.keys().next().value
+    if (oldest !== undefined) permalinkRegexCache.delete(oldest)
+  }
+  permalinkRegexCache.set(permalink, re)
+  return re
 }
 
 /**

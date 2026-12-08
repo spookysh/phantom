@@ -24,16 +24,61 @@ import {
 } from "./ast-interpreter.ts"
 
 const CSS_COLOR_HEX_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/
-const CSS_COLOR_FN_RE = /^(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch)\([a-zA-Z0-9\s.,%+/_-]{1,64}\)$/i
+const CSS_COLOR_FN_RE =
+  /^(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch)\((?:[0-9.,%+/ -]|deg|rad|grad|turn|none){1,64}\)$/i
 const CSS_COLOR_NAME_RE = /^[a-zA-Z]{3,24}$/
+const GHOST_FONT_NAME_RE = /^[a-zA-Z0-9](?:[a-zA-Z0-9 -]{0,58}[a-zA-Z0-9])?$/
+const SERIF_FONT_SLUGS = new Set([
+  "bespoke-serif",
+  "cardo",
+  "eb-garamond",
+  "ibm-plex-serif",
+  "lora",
+  "merriweather",
+  "newsreader",
+  "noto-serif",
+  "playfair-display",
+  "rufina"
+])
+const MONO_FONT_SLUGS = new Set(["fira-mono", "jetbrains-mono", "space-mono"])
 
-const sanitizeCssColor = (color: string | null | undefined): string | null => {
-  if (!color) return null
+export const sanitizeCssColor = (color: string | null | undefined): string | null => {
+  if (typeof color !== "string") return null
   const trimmed = color.trim()
+  if (!trimmed) return null
   if (CSS_COLOR_HEX_RE.test(trimmed) || CSS_COLOR_FN_RE.test(trimmed) || CSS_COLOR_NAME_RE.test(trimmed)) {
     return trimmed
   }
   return null
+}
+
+export const sanitizeGhostFontName = (font: string | null | undefined): string | null => {
+  if (typeof font !== "string") return null
+  const trimmed = font.trim()
+  if (!trimmed || /[\r\n\t\f\v\0]/.test(trimmed)) return null
+  const normalized = trimmed.replace(/ +/g, " ")
+  const lower = normalized.toLowerCase()
+  if (lower === "theme_default" || lower === "default") {
+    return null
+  }
+  return GHOST_FONT_NAME_RE.test(normalized) ? normalized : null
+}
+
+const sanitizeCssClassToken = (raw: string): string =>
+  raw.trim().replace(/[\s"'<>`&\\/;{}()]+/g, "-")
+
+export const normalizeGhostFontSlug = (font: string): string =>
+  font
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+
+const fontFallbackStack = (font: string): string => {
+  const slug = normalizeGhostFontSlug(font)
+  if (SERIF_FONT_SLUGS.has(slug)) return `'${font}', Georgia, serif`
+  if (MONO_FONT_SLUGS.has(slug)) return `'${font}', ui-monospace, SFMono-Regular, monospace`
+  return `'${font}', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`
 }
 
 export interface ThemeSiteContext {
@@ -99,6 +144,9 @@ export interface GhostHeadOptions {
   readonly description: string
   readonly canonicalUrl: string
   readonly accentColor?: string | null
+  readonly titleFont?: string | null
+  readonly bodyFont?: string | null
+  readonly includeCardAssets?: boolean
   readonly ogType?: "website" | "article"
   readonly ogImage?: string | null
   readonly twitterTitle?: string | null
@@ -161,6 +209,29 @@ export const buildGhostHeadHtml = (opts: GhostHeadOptions): string => {
   if (safeAccent) {
     lines.push(`<style>:root {--ghost-accent-color: ${safeAccent};}</style>`)
   }
+  const safeTitleFont = sanitizeGhostFontName(opts.titleFont)
+  const safeBodyFont = sanitizeGhostFontName(opts.bodyFont)
+  if (safeTitleFont || safeBodyFont) {
+    const uniqueFonts = Array.from(new Set([safeTitleFont, safeBodyFont].filter((f): f is string => Boolean(f))))
+    const familiesQuery = uniqueFonts
+      .map((f) => `family=${encodeURIComponent(f).replace(/%20/g, "+")}:ital,wght@0,400;0,500;0,600;0,700;1,400;1,700`)
+      .join("&")
+    lines.push(
+      `<link rel="preconnect" href="https://fonts.googleapis.com">`,
+      `<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>`,
+      `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?${familiesQuery}&display=swap">`
+    )
+    const fontCssVars: string[] = []
+    if (safeTitleFont) fontCssVars.push(`--gh-font-heading: ${fontFallbackStack(safeTitleFont)};`)
+    if (safeBodyFont) fontCssVars.push(`--gh-font-body: ${fontFallbackStack(safeBodyFont)};`)
+    lines.push(`<style>:root { ${fontCssVars.join(" ")} }</style>`)
+  }
+  if (opts.includeCardAssets) {
+    lines.push(
+      `<link rel="stylesheet" type="text/css" href="/public/cards.min.css">`,
+      `<script defer src="/public/cards.min.js"></script>`
+    )
+  }
   if (opts.siteHead) lines.push(opts.siteHead)
   if (opts.postHead) lines.push(opts.postHead)
   return lines.filter(Boolean).join("\n")
@@ -202,6 +273,7 @@ interface ThemePackageConfig {
   readonly customDefaults: Readonly<Record<string, unknown>>
   readonly imageSizes: Readonly<Record<string, { readonly width?: number; readonly height?: number }>>
   readonly postsPerPage: number | undefined
+  readonly cardAssets: boolean
 }
 
 const themePackageConfigCache = new WeakMap<Readonly<Record<string, string>>, ThemePackageConfig>()
@@ -211,7 +283,12 @@ const loadThemePackageConfig = (themeFiles: Readonly<Record<string, string>>): T
   if (cached) return cached
 
   const raw = themeFiles["package.json"] ?? themeFiles["./package.json"]
-  const empty: ThemePackageConfig = { customDefaults: {}, imageSizes: {}, postsPerPage: undefined }
+  const empty: ThemePackageConfig = {
+    customDefaults: {},
+    imageSizes: {},
+    postsPerPage: undefined,
+    cardAssets: true
+  }
   if (!raw) {
     themePackageConfigCache.set(themeFiles, empty)
     return empty
@@ -256,10 +333,28 @@ const loadThemePackageConfig = (themeFiles: Readonly<Record<string, string>>): T
     ? Math.floor(cfgObj["posts_per_page"])
     : undefined
 
-  const parsed: ThemePackageConfig = { customDefaults, imageSizes, postsPerPage: ppp }
+  let cardAssets = true
+  const rawCardAssets = cfgObj["card_assets"]
+  if (rawCardAssets === false) {
+    cardAssets = false
+  } else if (rawCardAssets && typeof rawCardAssets === "object" && !Array.isArray(rawCardAssets)) {
+    const inc = (rawCardAssets as { readonly include?: unknown }).include
+    if (Array.isArray(inc) && inc.length === 0) {
+      cardAssets = false
+    }
+  }
+
+  const parsed: ThemePackageConfig = { customDefaults, imageSizes, postsPerPage: ppp, cardAssets }
   themePackageConfigCache.set(themeFiles, parsed)
   return parsed
 }
+
+/**
+ * Returns whether the theme opts into Ghost's Koenig card stylesheet/script
+ * (`config.card_assets` defaults to `true` unless explicitly set to `false`).
+ */
+export const themeUsesCardAssets = (themeFiles: Readonly<Record<string, string>>): boolean =>
+  loadThemePackageConfig(themeFiles).cardAssets
 
 const themeLocalesCache = new WeakMap<
   Readonly<Record<string, string>>,
@@ -514,9 +609,10 @@ const buildPhantomThemeHelpers = (
     const options = args[args.length - 1] as HelperOptions
     const hash = options?.hash ?? {}
     const raw = args.length > 1 ? args[0] : undefined
-    if (typeof raw !== "string" || !raw) return ""
-    if (isDangerousHref(raw)) return ""
-    let urlOut = raw
+    if (typeof raw !== "string") return ""
+    const trimmed = raw.trim()
+    if (!trimmed || isDangerousHref(trimmed)) return ""
+    let urlOut = trimmed
     const sizeKey = typeof hash.size === "string" ? hash.size.trim() : ""
     const formatKey =
       typeof hash.format === "string" && /^[a-z0-9]+$/i.test(hash.format.trim())
@@ -553,11 +649,17 @@ const buildPhantomThemeHelpers = (
     if (data.contexts.includes("home")) classes.push("home-template")
     if (data.contexts.includes("post")) classes.push("post-template")
     if (data.contexts.includes("page")) classes.push("page-template")
-    if (data.contexts.includes("tag") && data.tag) classes.push("tag-template", `tag-${data.tag.slug}`)
+    if (data.contexts.includes("tag") && data.tag) {
+      classes.push("tag-template", `tag-${sanitizeCssClassToken(data.tag.slug)}`)
+    }
     if (data.contexts.includes("author") && data.author) {
-      classes.push("author-template", `author-${data.author.slug}`)
+      classes.push("author-template", `author-${sanitizeCssClassToken(data.author.slug)}`)
     }
     if (data.contexts.includes("paged")) classes.push("paged")
+    const safeTitleFont = sanitizeGhostFontName(data.site.title_font)
+    const safeBodyFont = sanitizeGhostFontName(data.site.body_font)
+    if (safeTitleFont) classes.push(`gh-font-heading-${normalizeGhostFontSlug(safeTitleFont)}`)
+    if (safeBodyFont) classes.push(`gh-font-body-${normalizeGhostFontSlug(safeBodyFont)}`)
     return classes.join(" ")
   }
 
@@ -568,7 +670,7 @@ const buildPhantomThemeHelpers = (
     if (!this?.feature_image) classes.push("no-image")
     if (Array.isArray(this?.tags)) {
       for (const t of this.tags as PhantomTagApi[]) {
-        if (t?.slug) classes.push(`tag-${t.slug}`)
+        if (t?.slug) classes.push(`tag-${sanitizeCssClassToken(t.slug)}`)
       }
     }
     return classes.join(" ")
@@ -578,9 +680,9 @@ const buildPhantomThemeHelpers = (
     const hash = options?.hash ?? {}
     const mins = typeof this?.reading_time === "number" ? this.reading_time : 1
     if (mins <= 1) {
-      return typeof hash.minute === "string" ? hash.minute : "1 min read"
+      return typeof hash.minute === "string" && hash.minute.length > 0 ? hash.minute : "1 min read"
     }
-    const tpl = typeof hash.minutes === "string" ? hash.minutes : "% min read"
+    const tpl = typeof hash.minutes === "string" && hash.minutes.length > 0 ? hash.minutes : "% min read"
     return tpl.replace("%", String(mins))
   }
 
@@ -603,9 +705,11 @@ const buildPhantomThemeHelpers = (
   helpers.t = (...args: unknown[]) => {
     const options = args[args.length - 1] as HelperOptions | undefined
     const key = String(args.length > 1 ? args[0] ?? "" : "")
+    const rawLoc = Object.prototype.hasOwnProperty.call(localeDict, key) ? localeDict[key] : undefined
+    const rawEn = Object.prototype.hasOwnProperty.call(fallbackEnDict, key) ? fallbackEnDict[key] : undefined
     const template =
-      (Object.prototype.hasOwnProperty.call(localeDict, key) ? localeDict[key] : undefined) ??
-      (Object.prototype.hasOwnProperty.call(fallbackEnDict, key) ? fallbackEnDict[key] : undefined) ??
+      (rawLoc && rawLoc.length > 0 ? rawLoc : undefined) ??
+      (rawEn && rawEn.length > 0 ? rawEn : undefined) ??
       key
     const hash = options?.hash ?? {}
     return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (_m, name: string) =>
@@ -887,6 +991,15 @@ const buildPhantomThemeHelpers = (
     return options.inverse(this)
   }
 
+  let cachedSortedPosts: ReadonlyArray<PhantomPostHydrated> | null = null
+  const getSortedPosts = (): ReadonlyArray<PhantomPostHydrated> => {
+    if (cachedSortedPosts !== null) return cachedSortedPosts
+    cachedSortedPosts = (data.allPosts ?? data.posts ?? [])
+      .filter((p) => p.type === "post")
+      .sort((a, b) => (b.published_at ?? b.created_at).localeCompare(a.published_at ?? a.created_at))
+    return cachedSortedPosts
+  }
+
   const resolveAdjacentPost = (
     direction: "prev" | "next",
     current: unknown,
@@ -897,15 +1010,12 @@ const buildPhantomThemeHelpers = (
       data.post
     if (!curPost) return options.inverse(current)
     const hash = options?.hash ?? {}
-    let pool = (data.allPosts ?? data.posts ?? []).filter((p) => p.type === "post")
+    let sorted = getSortedPosts()
     if (hash.in === "primary_tag" && curPost.primary_tag) {
-      pool = pool.filter((p) => p.primary_tag?.slug === curPost.primary_tag?.slug)
+      sorted = sorted.filter((p) => p.primary_tag?.slug === curPost.primary_tag?.slug)
     } else if (hash.in === "primary_author" && curPost.primary_author) {
-      pool = pool.filter((p) => p.primary_author?.slug === curPost.primary_author?.slug)
+      sorted = sorted.filter((p) => p.primary_author?.slug === curPost.primary_author?.slug)
     }
-    const sorted = [...pool].sort((a, b) =>
-      (b.published_at ?? b.created_at).localeCompare(a.published_at ?? a.created_at)
-    )
     const idx = sorted.findIndex((p) => p.id === curPost.id || p.slug === curPost.slug)
     if (idx < 0) return options.inverse(current)
     const target = direction === "prev" ? sorted[idx + 1] : sorted[idx - 1]
@@ -1041,6 +1151,8 @@ export const renderThemeTemplate = (
     ...data.site,
     locale: (data.locale ?? data.site.locale ?? "en").trim() || "en",
     accent_color: sanitizeCssColor(data.site.accent_color),
+    title_font: sanitizeGhostFontName(data.site.title_font),
+    body_font: sanitizeGhostFontName(data.site.body_font),
     logo: data.site.logo && !isDangerousHref(data.site.logo) ? data.site.logo : null,
     icon: data.site.icon && !isDangerousHref(data.site.icon) ? data.site.icon : null,
     cover_image: data.site.cover_image && !isDangerousHref(data.site.cover_image) ? data.site.cover_image : null,
@@ -1051,9 +1163,17 @@ export const renderThemeTemplate = (
     recommendations_enabled: data.site.recommendations_enabled ?? false,
     signup_url: data.site.signup_url ?? "#/portal/signup"
   }
+  const mergedCustom: Record<string, unknown> = { ...pkgConfig.customDefaults }
+  if (data.customSettings) {
+    for (const [k, v] of Object.entries(data.customSettings)) {
+      if (v !== undefined) {
+        mergedCustom[k] = v
+      }
+    }
+  }
   const compileData = {
     site: safeSite,
-    custom: { ...pkgConfig.customDefaults, ...(data.customSettings ?? {}) },
+    custom: mergedCustom,
     config: { posts_per_page: data.pagination?.limit ?? pkgConfig.postsPerPage ?? 15 },
     page: { show_title_and_feature_image: data.showTitleAndFeatureImage ?? true },
     member: null,
