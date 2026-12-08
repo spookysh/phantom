@@ -50,6 +50,14 @@ export interface ThemeSiteContext {
   readonly secondary_navigation: ReadonlyArray<{ readonly label: string; readonly url: string }>
   readonly twitter: string | null
   readonly facebook: string | null
+  readonly members_enabled?: boolean
+  readonly members_invite_only?: boolean
+  readonly paid_members_enabled?: boolean
+  readonly comments_enabled?: boolean
+  readonly recommendations_enabled?: boolean
+  readonly signup_url?: string
+  readonly title_font?: string | null
+  readonly body_font?: string | null
 }
 
 export interface ThemePaginationContext {
@@ -69,7 +77,10 @@ export interface ThemeRenderData {
   readonly ghostHeadHtml: string
   readonly ghostFootHtml: string
   readonly locale?: string
+  readonly currentPath?: string
   readonly paginationBasePath?: string
+  readonly showTitleAndFeatureImage?: boolean
+  readonly customSettings?: Readonly<Record<string, unknown>>
   readonly post?: PhantomPostHydrated
   readonly page?: PhantomPostHydrated
   readonly posts?: ReadonlyArray<PhantomPostHydrated>
@@ -87,6 +98,7 @@ export interface GhostHeadOptions {
   readonly title: string
   readonly description: string
   readonly canonicalUrl: string
+  readonly accentColor?: string | null
   readonly ogType?: "website" | "article"
   readonly ogImage?: string | null
   readonly twitterTitle?: string | null
@@ -145,6 +157,10 @@ export const buildGhostHeadHtml = (opts: GhostHeadOptions): string => {
     }
   }
   lines.push(generatorTag)
+  const safeAccent = sanitizeCssColor(opts.accentColor)
+  if (safeAccent) {
+    lines.push(`<style>:root {--ghost-accent-color: ${safeAccent};}</style>`)
+  }
   if (opts.siteHead) lines.push(opts.siteHead)
   if (opts.postHead) lines.push(opts.postHead)
   return lines.filter(Boolean).join("\n")
@@ -180,6 +196,71 @@ export const resolveGhostTemplate = (
 }
 
 const LocaleDictionarySchema = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String))
+const PackageJsonSchema = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown))
+
+interface ThemePackageConfig {
+  readonly customDefaults: Readonly<Record<string, unknown>>
+  readonly imageSizes: Readonly<Record<string, { readonly width?: number; readonly height?: number }>>
+  readonly postsPerPage: number | undefined
+}
+
+const themePackageConfigCache = new WeakMap<Readonly<Record<string, string>>, ThemePackageConfig>()
+
+const loadThemePackageConfig = (themeFiles: Readonly<Record<string, string>>): ThemePackageConfig => {
+  const cached = themePackageConfigCache.get(themeFiles)
+  if (cached) return cached
+
+  const raw = themeFiles["package.json"] ?? themeFiles["./package.json"]
+  const empty: ThemePackageConfig = { customDefaults: {}, imageSizes: {}, postsPerPage: undefined }
+  if (!raw) {
+    themePackageConfigCache.set(themeFiles, empty)
+    return empty
+  }
+  const decoded = Schema.decodeUnknownOption(PackageJsonSchema)(raw)
+  if (Option.isNone(decoded)) {
+    themePackageConfigCache.set(themeFiles, empty)
+    return empty
+  }
+  const pkg = decoded.value
+  const cfg = pkg["config"]
+  if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) {
+    themePackageConfigCache.set(themeFiles, empty)
+    return empty
+  }
+  const cfgObj = cfg as Record<string, unknown>
+  const customDefaults: Record<string, unknown> = {}
+  const rawCustom = cfgObj["custom"]
+  if (rawCustom && typeof rawCustom === "object" && !Array.isArray(rawCustom)) {
+    for (const [k, def] of Object.entries(rawCustom as Record<string, unknown>)) {
+      if (def && typeof def === "object" && "default" in def) {
+        customDefaults[k] = (def as { readonly default?: unknown }).default
+      } else {
+        customDefaults[k] = null
+      }
+    }
+  }
+  const imageSizes: Record<string, { readonly width?: number; readonly height?: number }> = {}
+  const rawSizes = cfgObj["image_sizes"]
+  if (rawSizes && typeof rawSizes === "object" && !Array.isArray(rawSizes)) {
+    for (const [k, def] of Object.entries(rawSizes as Record<string, unknown>)) {
+      if (def && typeof def === "object") {
+        const d = def as Record<string, unknown>
+        imageSizes[k] = {
+          ...(typeof d["width"] === "number" ? { width: d["width"] } : {}),
+          ...(typeof d["height"] === "number" ? { height: d["height"] } : {})
+        }
+      }
+    }
+  }
+  const ppp = typeof cfgObj["posts_per_page"] === "number" && cfgObj["posts_per_page"] > 0
+    ? Math.floor(cfgObj["posts_per_page"])
+    : undefined
+
+  const parsed: ThemePackageConfig = { customDefaults, imageSizes, postsPerPage: ppp }
+  themePackageConfigCache.set(themeFiles, parsed)
+  return parsed
+}
+
 const themeLocalesCache = new WeakMap<
   Readonly<Record<string, string>>,
   Map<string, Readonly<Record<string, string>>>
@@ -232,9 +313,64 @@ const formatRelativeTime = (date: dayjs.Dayjs): string => {
   return years === 1 ? "a year ago" : `${years} years ago`
 }
 
+const resolveDottedPath = (root: unknown, dataFrame: Record<string, unknown> | undefined, rawPath: string): unknown => {
+  const path = rawPath.trim()
+  if (!path) return undefined
+  let cur: unknown
+  let parts: string[]
+  if (path.startsWith("@")) {
+    parts = path.slice(1).split(".")
+    cur = dataFrame
+  } else {
+    parts = path.split(".")
+    cur = root
+  }
+  for (const part of parts) {
+    if (cur == null) return undefined
+    cur = lookupProperty(cur, part)
+  }
+  return cur
+}
+
+const formatSocialUrl = (platform: string, rawHandle: unknown): string => {
+  if (typeof rawHandle !== "string") return ""
+  const trimmed = rawHandle.trim()
+  if (!trimmed) return ""
+  if (/^https?:\/\//i.test(trimmed)) return isDangerousHref(trimmed) ? "" : trimmed
+  const clean = trimmed.replace(/^@+/, "")
+  if (!clean) return ""
+  switch (platform.toLowerCase()) {
+    case "twitter":
+    case "x":
+      return `https://x.com/${clean}`
+    case "facebook":
+      return `https://www.facebook.com/${clean}`
+    case "instagram":
+      return `https://www.instagram.com/${clean}`
+    case "linkedin":
+      return clean.includes("/") ? `https://www.linkedin.com/${clean}` : `https://www.linkedin.com/in/${clean}`
+    case "youtube":
+      return `https://www.youtube.com/@${clean}`
+    case "tiktok":
+      return `https://www.tiktok.com/@${clean}`
+    case "bluesky":
+      return `https://bsky.app/profile/${clean}`
+    case "threads":
+      return `https://www.threads.net/@${clean}`
+    case "mastodon":
+      return trimmed.includes("@") && trimmed.split("@").filter(Boolean).length === 2
+        ? `https://${trimmed.split("@").filter(Boolean)[1]}/@${trimmed.split("@").filter(Boolean)[0]}`
+        : `https://mastodon.social/@${clean}`
+    default:
+      return ""
+  }
+}
+
 const buildPhantomThemeHelpers = (
   data: ThemeRenderData,
-  themeFiles: Readonly<Record<string, string>>
+  themeFiles: Readonly<Record<string, string>>,
+  partials: Readonly<Record<string, AST.Program>>,
+  pkgConfig: ThemePackageConfig
 ): Record<string, HelperFn> => {
   const siteUrl = normalizeSiteUrl(data.site.url)
   const effectiveLocale = (data.locale ?? data.site.locale ?? "en").trim() || "en"
@@ -243,22 +379,48 @@ const buildPhantomThemeHelpers = (
   const paginationPrefix = data.paginationBasePath
     ? data.paginationBasePath.replace(/\/+$/, "")
     : ""
+  const currentNormPath = (data.currentPath ?? "/").replace(/\/+$/, "") || "/"
   const helpers = Object.assign(
     Object.create(null) as Record<string, HelperFn>,
     BUILTIN_HELPERS,
     makeContentForHelpers()
   )
+  const renderPartialEnv = { helpers, partials }
 
   helpers.ghost_head = () => new SafeString(data.ghostHeadHtml)
   helpers.ghost_foot = () => new SafeString(data.ghostFootHtml)
 
   helpers.navigation = (options: HelperOptions) => {
     const hash = options?.hash ?? {}
-    const items = hash.type === "secondary" ? data.site.secondary_navigation : data.site.navigation
-    const lis = items
+    const isSecondary = hash.type === "secondary"
+    const rawItems = isSecondary ? data.site.secondary_navigation : data.site.navigation
+    const enrichedItems = rawItems.map((item) => {
+      const safeUrl = sanitizeHref(item.url)
+      const slug = item.label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "nav"
+      const itemNorm = safeUrl.startsWith(siteUrl)
+        ? (safeUrl.slice(siteUrl.length).replace(/\/+$/, "") || "/")
+        : (safeUrl.replace(/\/+$/, "") || "/")
+      return {
+        label: item.label,
+        url: safeUrl,
+        slug,
+        current: itemNorm === currentNormPath
+      }
+    })
+    if (partials["navigation"]) {
+      const rendered = runTemplateSync(
+        renderPartialEnv,
+        partials["navigation"]!,
+        { ...hash, navigation: enrichedItems, isSecondary },
+        createFrame(options?.data),
+        "partials/navigation"
+      )
+      return new SafeString(rendered)
+    }
+    const lis = enrichedItems
       .map(
         (item) =>
-          `<li class="nav-${escapeHtml(item.label.toLowerCase().replace(/[^a-z0-9]+/g, "-"))}"><a href="${escapeHtml(sanitizeHref(item.url))}">${escapeHtml(item.label)}</a></li>`
+          `<li class="nav-${escapeHtml(item.slug)}${item.current ? " nav-current" : ""}"><a href="${escapeHtml(item.url)}">${escapeHtml(item.label)}</a></li>`
       )
       .join("")
     return new SafeString(`<ul class="nav">${lis}</ul>`)
@@ -354,8 +516,26 @@ const buildPhantomThemeHelpers = (
     const raw = args.length > 1 ? args[0] : undefined
     if (typeof raw !== "string" || !raw) return ""
     if (isDangerousHref(raw)) return ""
-    if (hash.absolute && raw.startsWith("/")) return `${siteUrl}${raw}`
-    return raw
+    let urlOut = raw
+    const sizeKey = typeof hash.size === "string" ? hash.size.trim() : ""
+    const formatKey =
+      typeof hash.format === "string" && /^[a-z0-9]+$/i.test(hash.format.trim())
+        ? hash.format.trim().toLowerCase()
+        : ""
+    if (sizeKey && urlOut.includes("/content/images/") && !urlOut.includes("/content/images/size/")) {
+      const sizeDef = pkgConfig.imageSizes[sizeKey]
+      const width = sizeDef?.width
+      if (typeof width === "number" && width > 0) {
+        const prefix = formatKey
+          ? `/content/images/size/w${Math.floor(width)}/format/${formatKey}/`
+          : `/content/images/size/w${Math.floor(width)}/`
+        urlOut = urlOut.replace("/content/images/", prefix)
+      }
+    }
+    if ((hash.absolute === true || hash.absolute === "true") && urlOut.startsWith("/")) {
+      return `${siteUrl}${urlOut}`
+    }
+    return urlOut
   }
 
   helpers.url = function (this: Record<string, unknown>, options: HelperOptions) {
@@ -433,22 +613,46 @@ const buildPhantomThemeHelpers = (
     )
   }
 
-  helpers.concat = (...args: unknown[]) => args.slice(0, -1).map((a) => String(a ?? "")).join("")
+  helpers.concat = (...args: unknown[]) => {
+    const options = args[args.length - 1] as HelperOptions | undefined
+    const sep = typeof options?.hash?.separator === "string" ? options.hash.separator : ""
+    return args.slice(0, -1).map((a) => String(a ?? "")).join(sep)
+  }
 
   helpers.match = function (this: unknown, ...args: unknown[]) {
     const options = args[args.length - 1] as HelperOptions
     const values = args.slice(0, -1)
     let matched = false
-    if (values.length === 2) {
-      matched = values[0] === values[1]
+    const eqLoose = (a: unknown, b: unknown): boolean => {
+      if (a === b) return true
+      if (a == null || b == null) return false
+      if (typeof a === "boolean" || typeof b === "boolean") {
+        return String(a) === String(b)
+      }
+      if (typeof a === "number" || typeof b === "number") {
+        return !Number.isNaN(Number(a)) && !Number.isNaN(Number(b)) && Number(a) === Number(b)
+      }
+      return false
+    }
+    if (values.length === 1) {
+      const v = values[0]
+      matched = Array.isArray(v) ? v.length > 0 : Boolean(v)
+    } else if (values.length === 2) {
+      matched = eqLoose(values[0], values[1])
     } else if (values.length === 3) {
       const [left, op, right] = values
-      if (op === "=" || op === "==") matched = left === right
-      else if (op === "!=") matched = left !== right
+      if (op === "=" || op === "==") matched = eqLoose(left, right)
+      else if (op === "!=") matched = !eqLoose(left, right)
       else if (op === ">") matched = Number(left) > Number(right)
       else if (op === ">=") matched = Number(left) >= Number(right)
       else if (op === "<") matched = Number(left) < Number(right)
       else if (op === "<=") matched = Number(left) <= Number(right)
+      else if (op === "~") matched = String(left ?? "").includes(String(right ?? ""))
+      else if (op === "~^") matched = String(left ?? "").startsWith(String(right ?? ""))
+      else if (op === "~$") matched = String(left ?? "").endsWith(String(right ?? ""))
+    }
+    if (options && options.isBlock === false) {
+      return matched
     }
     return matched ? options.fn(this) : options.inverse(this)
   }
@@ -459,9 +663,19 @@ const buildPhantomThemeHelpers = (
     return `${paginationPrefix}/page/${Math.floor(pageNum)}/`
   }
 
-  helpers.pagination = () => {
+  helpers.pagination = (options: HelperOptions) => {
     const p = data.pagination
     if (!p || p.pages <= 1) return ""
+    if (partials["pagination"]) {
+      const rendered = runTemplateSync(
+        renderPartialEnv,
+        partials["pagination"]!,
+        p,
+        createFrame(options?.data),
+        "partials/pagination"
+      )
+      return new SafeString(rendered)
+    }
     const page1Href = paginationPrefix ? `${paginationPrefix}/` : "/"
     const prevLink = p.prev
       ? `<a class="newer-posts" href="${p.prev === 1 ? page1Href : `${paginationPrefix}/page/${p.prev}/`}">&larr; Newer Posts</a>`
@@ -521,6 +735,7 @@ const buildPhantomThemeHelpers = (
       .map((s) => s.trim())
       .filter(Boolean)
     const matched = wanted.some((c) => data.contexts.includes(c))
+    if (options && options.isBlock === false) return matched
     return matched ? options.fn(this) : options.inverse(this)
   }
 
@@ -545,32 +760,50 @@ const buildPhantomThemeHelpers = (
       const wanted = hash.slug.split(",").map((s) => s.trim())
       matched = matched && wanted.includes(String(this?.slug ?? ""))
     }
+    if (typeof hash.id === "string") {
+      const wanted = hash.id.split(",").map((s) => s.trim())
+      matched = matched && wanted.includes(String(this?.id ?? ""))
+    }
     if (typeof hash.visibility === "string") {
       const wanted = hash.visibility.split(",").map((s) => s.trim())
       matched = matched && wanted.includes(String(this?.visibility ?? "public"))
     }
+    if (hash.number !== undefined) {
+      const wanted = String(hash.number).split(",").map((s) => s.trim())
+      matched = matched && wanted.includes(String(options?.data?.number ?? ""))
+    }
+    if (hash.index !== undefined) {
+      const wanted = String(hash.index).split(",").map((s) => s.trim())
+      matched = matched && wanted.includes(String(options?.data?.index ?? ""))
+    }
     if (typeof hash.any === "string") {
-      const props = hash.any.split(",").map((s) => s.trim())
-      matched = matched && props.some((p) => Boolean(lookupProperty(this, p)))
+      const props = hash.any.split(",").map((s) => s.trim()).filter(Boolean)
+      matched = matched && props.some((p) => Boolean(resolveDottedPath(this, options?.data, p)))
     }
     if (typeof hash.all === "string") {
-      const props = hash.all.split(",").map((s) => s.trim())
-      matched = matched && props.every((p) => Boolean(lookupProperty(this, p)))
+      const props = hash.all.split(",").map((s) => s.trim()).filter(Boolean)
+      matched = matched && props.every((p) => Boolean(resolveDottedPath(this, options?.data, p)))
     }
+    if (options && options.isBlock === false) return matched
     return matched ? options.fn(this) : options.inverse(this)
   }
 
   helpers.get = function (this: unknown, resource: unknown, options: HelperOptions) {
     const hash = options?.hash ?? {}
     const kind = String(resource ?? "posts")
-    const limit = hash.limit === "all" ? Number.MAX_SAFE_INTEGER : Number(hash.limit ?? 15)
+    const rawLimit = hash.limit
+    const limit =
+      rawLimit === "all"
+        ? Number.MAX_SAFE_INTEGER
+        : Math.max(1, Number.isFinite(Number(rawLimit)) ? Number(rawLimit) : 15)
     const rawFilter = typeof hash.filter === "string" ? hash.filter : undefined
     const filter = rawFilter
-      ? rawFilter.replace(/\{\{([^}]+)\}\}/g, (_m, expr: string) => {
-          const key = expr.trim()
-          const val = lookupProperty(this, key)
-          return val !== undefined && val !== null ? String(val) : ""
-        })
+      ? rawFilter
+          .replace(/\{\{([^}]+)\}\}/g, (_m, expr: string) => {
+            const val = resolveDottedPath(this, options?.data, expr)
+            return val !== undefined && val !== null ? String(val) : ""
+          })
+          .trim()
       : undefined
     const order = typeof hash.order === "string" ? hash.order.trim().toLowerCase() : ""
 
@@ -586,24 +819,167 @@ const buildPhantomThemeHelpers = (
           pool = []
         }
       }
-      if (order.startsWith("published_at asc")) {
+      if (order.startsWith("featured desc")) {
+        pool.sort((a, b) => Number(b.featured) - Number(a.featured) || (b.published_at ?? b.created_at).localeCompare(a.published_at ?? a.created_at))
+      } else if (order.startsWith("published_at asc")) {
         pool.sort((a, b) => (a.published_at ?? a.created_at).localeCompare(b.published_at ?? b.created_at))
       } else if (order.startsWith("published_at desc")) {
         pool.sort((a, b) => (b.published_at ?? b.created_at).localeCompare(a.published_at ?? a.created_at))
       }
       const sliced = pool.slice(0, limit)
-      return options.fn({ [kind]: sliced, pagination: { total: pool.length, limit, page: 1, pages: 1 } })
+      const pagination = { total: pool.length, limit: sliced.length || limit, page: 1, pages: 1 }
+      return options.fn(
+        { [kind]: sliced, pagination },
+        { data: options.data, blockParams: [sliced, pagination] }
+      )
     }
     if (kind === "tags") {
-      const sliced = (data.allTags ?? []).slice(0, limit)
-      return options.fn({ tags: sliced })
+      let pool = [...(data.allTags ?? [])]
+      if (filter) {
+        const visMatch = /\bvisibility:([a-z]+)/i.exec(filter)
+        if (visMatch) {
+          const wantedVis = visMatch[1]!.toLowerCase()
+          pool = pool.filter((t) => (t.visibility || "public").toLowerCase() === wantedVis)
+        }
+        const negSlug = /\bslug:-([a-zA-Z0-9_-]+)/.exec(filter)
+        if (negSlug) {
+          pool = pool.filter((t) => t.slug !== negSlug[1])
+        }
+      }
+      if (order.includes("count.posts desc")) {
+        pool.sort((a, b) => (b.count?.posts ?? 0) - (a.count?.posts ?? 0))
+      } else if (order.includes("count.posts asc")) {
+        pool.sort((a, b) => (a.count?.posts ?? 0) - (b.count?.posts ?? 0))
+      }
+      const sliced = pool.slice(0, limit)
+      const pagination = { total: pool.length, limit: sliced.length || limit, page: 1, pages: 1 }
+      return options.fn(
+        { tags: sliced, pagination },
+        { data: options.data, blockParams: [sliced, pagination] }
+      )
     }
     if (kind === "authors") {
-      const sliced = (data.allAuthors ?? []).slice(0, limit)
-      return options.fn({ authors: sliced })
+      let pool = [...(data.allAuthors ?? [])]
+      if (filter) {
+        const negSlug = /\bslug:-([a-zA-Z0-9_-]+)/.exec(filter)
+        if (negSlug) {
+          pool = pool.filter((a) => a.slug !== negSlug[1])
+        }
+      }
+      if (order.includes("count.posts desc")) {
+        pool.sort((a, b) => (b.count?.posts ?? 0) - (a.count?.posts ?? 0))
+      }
+      const sliced = pool.slice(0, limit)
+      const pagination = { total: pool.length, limit: sliced.length || limit, page: 1, pages: 1 }
+      return options.fn(
+        { authors: sliced, pagination },
+        { data: options.data, blockParams: [sliced, pagination] }
+      )
+    }
+    if (kind === "tiers") {
+      const sliced: unknown[] = []
+      const pagination = { total: 0, limit, page: 1, pages: 1 }
+      return options.fn(
+        { tiers: sliced, pagination },
+        { data: options.data, blockParams: [sliced, pagination] }
+      )
     }
     return options.inverse(this)
   }
+
+  const resolveAdjacentPost = (
+    direction: "prev" | "next",
+    current: unknown,
+    options: HelperOptions
+  ): string => {
+    const curPost =
+      (current && typeof current === "object" && "id" in current ? (current as PhantomPostHydrated) : undefined) ??
+      data.post
+    if (!curPost) return options.inverse(current)
+    const hash = options?.hash ?? {}
+    let pool = (data.allPosts ?? data.posts ?? []).filter((p) => p.type === "post")
+    if (hash.in === "primary_tag" && curPost.primary_tag) {
+      pool = pool.filter((p) => p.primary_tag?.slug === curPost.primary_tag?.slug)
+    } else if (hash.in === "primary_author" && curPost.primary_author) {
+      pool = pool.filter((p) => p.primary_author?.slug === curPost.primary_author?.slug)
+    }
+    const sorted = [...pool].sort((a, b) =>
+      (b.published_at ?? b.created_at).localeCompare(a.published_at ?? a.created_at)
+    )
+    const idx = sorted.findIndex((p) => p.id === curPost.id || p.slug === curPost.slug)
+    if (idx < 0) return options.inverse(current)
+    const target = direction === "prev" ? sorted[idx + 1] : sorted[idx - 1]
+    return target ? options.fn(target) : options.inverse(current)
+  }
+
+  helpers.prev_post = function (this: unknown, options: HelperOptions) {
+    return resolveAdjacentPost("prev", this, options)
+  }
+  helpers.next_post = function (this: unknown, options: HelperOptions) {
+    return resolveAdjacentPost("next", this, options)
+  }
+
+  helpers.social_url = function (this: Record<string, unknown>, ...args: unknown[]) {
+    const options = args[args.length - 1] as HelperOptions
+    const hash = options?.hash ?? {}
+    const type = typeof hash.type === "string" ? hash.type : "twitter"
+    const explicit = args.length > 1 ? args[0] : undefined
+    const handle =
+      explicit ??
+      (this && typeof this === "object" ? lookupProperty(this, type) : undefined) ??
+      (data.site as unknown as Record<string, unknown>)[type]
+    return formatSocialUrl(type, handle)
+  }
+  helpers.twitter_url = function (this: Record<string, unknown>, ...args: unknown[]) {
+    const explicit = args.length > 1 ? args[0] : undefined
+    const handle = explicit ?? (this && typeof this === "object" ? lookupProperty(this, "twitter") : undefined) ?? data.site.twitter
+    return formatSocialUrl("twitter", handle)
+  }
+  helpers.facebook_url = function (this: Record<string, unknown>, ...args: unknown[]) {
+    const explicit = args.length > 1 ? args[0] : undefined
+    const handle = explicit ?? (this && typeof this === "object" ? lookupProperty(this, "facebook") : undefined) ?? data.site.facebook
+    return formatSocialUrl("facebook", handle)
+  }
+
+  helpers.comments = () => new SafeString("")
+  helpers.comment_count = (options: HelperOptions) => {
+    const hash = options?.hash ?? {}
+    if (hash.autowrap === false || hash.autowrap === "false") {
+      return typeof hash.empty === "string" ? hash.empty : "0"
+    }
+    const emptyText = typeof hash.empty === "string" ? hash.empty : ""
+    return emptyText ? new SafeString(`<span>${escapeHtml(emptyText)}</span>`) : ""
+  }
+
+  helpers.tiers = () => ""
+  helpers.price = (...args: unknown[]) => {
+    const val = args.length > 1 ? args[0] : 0
+    const n = Number(val ?? 0)
+    return Number.isFinite(n) ? `$${(n / 100).toFixed(n % 100 === 0 ? 0 : 2)}` : "$0"
+  }
+  helpers.link_class = (options: HelperOptions) => {
+    const hash = options?.hash ?? {}
+    const target = typeof hash.for === "string" ? hash.for.replace(/\/+$/, "") || "/" : ""
+    const activeClass = typeof hash.activeClass === "string" ? hash.activeClass : "nav-current"
+    const extraClass = typeof hash.class === "string" ? hash.class : ""
+    const isActive = target !== "" && target === currentNormPath
+    return [extraClass, isActive ? activeClass : ""].filter(Boolean).join(" ")
+  }
+  helpers.link = function (this: unknown, options: HelperOptions) {
+    const hash = options?.hash ?? {}
+    const href = sanitizeHref(typeof hash.href === "string" ? hash.href : "#")
+    const targetNorm = href.replace(/\/+$/, "") || "/"
+    const activeClass = typeof hash.activeClass === "string" ? hash.activeClass : "nav-current"
+    const cls = [typeof hash.class === "string" ? hash.class : "", targetNorm === currentNormPath ? activeClass : ""]
+      .filter(Boolean)
+      .join(" ")
+    const inner = options?.isBlock ? options.fn(this) : ""
+    return new SafeString(`<a href="${escapeHtml(href)}"${cls ? ` class="${escapeHtml(cls)}"` : ""}>${inner}</a>`)
+  }
+  helpers.subscribe_form = () => new SafeString("")
+  helpers.input_email = () => new SafeString(`<input class="subscribe-email" type="email" name="email" placeholder="you@example.com">`)
+  helpers.search = () => new SafeString("")
+  helpers.recommendations = () => new SafeString("")
 
   return helpers
 }
@@ -636,8 +1012,9 @@ export const renderThemeTemplate = (
   templateName: string,
   data: ThemeRenderData
 ): string => {
-  const helpers = buildPhantomThemeHelpers(data, themeFiles)
   const partials = getCompiledPartials(themeFiles)
+  const pkgConfig = loadThemePackageConfig(themeFiles)
+  const helpers = buildPhantomThemeHelpers(data, themeFiles, partials, pkgConfig)
 
   const lookup = (name: string): string | undefined =>
     themeFiles[name] ?? themeFiles[`${name}.hbs`] ?? themeFiles[`./${name}`] ?? themeFiles[`./${name}.hbs`]
@@ -652,7 +1029,7 @@ export const renderThemeTemplate = (
   const baseContext: Record<string, unknown> = {
     meta_title: data.metaTitle,
     meta_description: data.metaDescription ?? data.site.description,
-    post: data.post,
+    post: data.post ?? data.page,
     page: data.page,
     posts: data.posts ?? [],
     tag: data.tag,
@@ -666,11 +1043,22 @@ export const renderThemeTemplate = (
     accent_color: sanitizeCssColor(data.site.accent_color),
     logo: data.site.logo && !isDangerousHref(data.site.logo) ? data.site.logo : null,
     icon: data.site.icon && !isDangerousHref(data.site.icon) ? data.site.icon : null,
-    cover_image: data.site.cover_image && !isDangerousHref(data.site.cover_image) ? data.site.cover_image : null
+    cover_image: data.site.cover_image && !isDangerousHref(data.site.cover_image) ? data.site.cover_image : null,
+    members_enabled: data.site.members_enabled ?? true,
+    members_invite_only: data.site.members_invite_only ?? false,
+    paid_members_enabled: data.site.paid_members_enabled ?? false,
+    comments_enabled: data.site.comments_enabled ?? false,
+    recommendations_enabled: data.site.recommendations_enabled ?? false,
+    signup_url: data.site.signup_url ?? "#/portal/signup"
   }
   const compileData = {
     site: safeSite,
-    member: null
+    custom: { ...pkgConfig.customDefaults, ...(data.customSettings ?? {}) },
+    config: { posts_per_page: data.pagination?.limit ?? pkgConfig.postsPerPage ?? 15 },
+    page: { show_title_and_feature_image: data.showTitleAndFeatureImage ?? true },
+    member: null,
+    labs: { subscribers: false },
+    setting: { paid_members_enabled: Boolean(safeSite.paid_members_enabled) }
   }
 
   let curParsed = parseTemplateSource(rawTemplate, templateName)

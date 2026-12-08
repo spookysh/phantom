@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import {
   STARTER_THEMES,
+  buildGhostHeadHtml,
   compilePostNqlPredicate,
   compilePostNqlToSql,
   estimateReadingTime,
@@ -399,5 +400,138 @@ describe("GScan Validation & Handlebars Starter Themes", () => {
     } finally {
       globalThis.Function = OriginalFunction
     }
+  })
+
+  test("supports real-world Ghost 6.x theme parity: @custom defaults, @page, page.hbs {{#post}}, {{#get as |x|}}, match subexpr, img_url sizes, partials/navigation, prev/next, and GScan zero false positives", () => {
+    const olderPost = samplePost({
+      id: "post_older",
+      slug: "older-post",
+      title: "Older Dispatch",
+      published_at: "2026-01-01T00:00:00.000Z"
+    })
+    const newerPost = samplePost({
+      id: "post_newer",
+      slug: "newer-post",
+      title: "Newer Dispatch",
+      feature_image: "/content/images/2026/01/hero.jpg",
+      published_at: "2026-01-20T00:00:00.000Z"
+    })
+    const aboutPage = samplePost({
+      id: "page_about",
+      slug: "about",
+      title: "About This Publication",
+      type: "page",
+      html: "<p>Page body paragraph.</p>"
+    })
+
+    const themeFiles: Record<string, string> = {
+      "package.json": JSON.stringify({
+        name: "parity-real-theme",
+        version: "2.0.0",
+        engines: { ghost: ">=5.0.0" },
+        config: {
+          posts_per_page: 10,
+          image_sizes: { m: { width: 600 }, l: { width: 1000 } },
+          custom: {
+            header_style: { type: "select", default: "Highlight" },
+            show_author: { type: "boolean", default: true }
+          }
+        }
+      }),
+      "default.hbs":
+        "<!doctype html><html><head>{{ghost_head}}</head><body>{{navigation}}{{{body}}}{{#block \"extra\"}}DEFAULT_BLOCK{{/block}}{{ghost_foot}}</body></html>",
+      "partials/navigation.hbs":
+        "<nav class=\"custom-nav\" data-sec=\"{{isSecondary}}\">{{#foreach navigation}}<a href=\"{{url}}\" data-cur=\"{{current}}\">{{label}}</a>{{/foreach}}</nav>",
+      "partials/pagination.hbs": "<div class=\"custom-pg\">{{page}}/{{pages}} {{page_url next}}</div>",
+      "index.hbs":
+        "{{!< default}}<div data-style=\"{{@custom.header_style}}\" data-ppp=\"{{@config.posts_per_page}}\" data-sub=\"{{#if (match @custom.header_style \"Highlight\")}}YES{{/if}}\">{{#get \"posts\" limit=\"2\" as |featured|}}{{#foreach featured}}<span>{{title}}|{{img_url feature_image size=\"m\" format=\"webp\"}}</span>{{/foreach}}{{/get}}{{pagination}}</div>",
+      "post.hbs":
+        "{{!< default}}{{#post}}<h1>{{title}}</h1>{{#prev_post}}<a class=\"prev\" href=\"{{url}}\">{{title}}</a>{{/prev_post}}{{#next_post}}<a class=\"next\" href=\"{{url}}\">{{title}}</a>{{/next_post}}<span class=\"tw\">{{social_url type=\"twitter\"}}</span>{{/post}}",
+      "page.hbs":
+        "{{!< default}}{{#post}}{{#match @page.show_title_and_feature_image}}<h1>{{title}}</h1>{{/match}}<div class=\"page-body\">{{content}}</div>{{/post}}",
+      "author.hbs": "{{!< default}}{{#author}}<h1>{{name}}</h1>{{/author}}"
+    }
+
+    // GScan must report 0 errors & 0 false-positive warnings on canonical author.hbs + page_url
+    const gscan = validateTheme(themeFiles)
+    expect(gscan.valid).toBe(true)
+    expect(gscan.errors).toEqual([])
+    expect(gscan.warnings).toEqual([])
+
+    const site = {
+      title: "Parity Gazette",
+      description: "Testing real Ghost themes",
+      url: "https://parity.example.test",
+      logo: null,
+      icon: null,
+      cover_image: null,
+      accent_color: "#ff3366",
+      locale: "en",
+      timezone: "UTC",
+      navigation: [
+        { label: "Home", url: "/" },
+        { label: "About", url: "/about/" }
+      ],
+      secondary_navigation: [],
+      twitter: "@spookysh",
+      facebook: "spookysh"
+    }
+
+    const headHtml = buildGhostHeadHtml({
+      siteTitle: site.title,
+      siteUrl: site.url,
+      title: site.title,
+      description: site.description,
+      canonicalUrl: `${site.url}/`,
+      accentColor: site.accent_color
+    })
+    expect(headHtml).toContain("--ghost-accent-color: #ff3366;")
+
+    const homeHtml = renderThemeTemplate(themeFiles, "index", {
+      site,
+      currentPath: "/",
+      contexts: ["home", "index"],
+      metaTitle: site.title,
+      ghostHeadHtml: headHtml,
+      ghostFootHtml: "",
+      posts: [newerPost, olderPost],
+      allPosts: [newerPost, olderPost],
+      pagination: { page: 1, prev: null, next: 2, pages: 2, total: 2, limit: 10 }
+    })
+    expect(homeHtml).toContain('data-style="Highlight"')
+    expect(homeHtml).toContain('data-ppp="10"')
+    expect(homeHtml).toContain('data-sub="YES"')
+    expect(homeHtml).toContain('class="custom-nav"')
+    expect(homeHtml).toContain('data-cur="true">Home</a>')
+    expect(homeHtml).toContain("/content/images/size/w600/format/webp/2026/01/hero.jpg")
+    expect(homeHtml).toContain('class="custom-pg">1/2 /page/2/</div>')
+    expect(homeHtml).toContain("DEFAULT_BLOCK")
+
+    const pageHtml = renderThemeTemplate(themeFiles, "page", {
+      site,
+      currentPath: "/about/",
+      contexts: ["page"],
+      metaTitle: aboutPage.title,
+      ghostHeadHtml: headHtml,
+      ghostFootHtml: "",
+      page: aboutPage,
+      allPosts: [newerPost, olderPost]
+    })
+    expect(pageHtml).toContain("<h1>About This Publication</h1>")
+    expect(pageHtml).toContain("<p>Page body paragraph.</p>")
+
+    const postHtml = renderThemeTemplate(themeFiles, "post", {
+      site,
+      currentPath: "/newer-post/",
+      contexts: ["post"],
+      metaTitle: newerPost.title,
+      ghostHeadHtml: headHtml,
+      ghostFootHtml: "",
+      post: newerPost,
+      allPosts: [newerPost, olderPost]
+    })
+    expect(postHtml).toContain('class="prev"')
+    expect(postHtml).toContain("Older Dispatch")
+    expect(postHtml).toContain("https://x.com/spookysh")
   })
 })

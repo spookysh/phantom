@@ -263,6 +263,8 @@ export interface PhantomPostHydrated {
   readonly twitter_title: string | null
   readonly twitter_description: string | null
   readonly reading_time: number
+  readonly access?: boolean
+  readonly comments?: boolean
   readonly url: string
   readonly created_at: string
   readonly updated_at: string

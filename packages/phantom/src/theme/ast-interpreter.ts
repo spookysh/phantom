@@ -63,6 +63,7 @@ export interface BlockFnOptions {
 
 export interface HelperOptions {
   readonly name: string
+  readonly isBlock?: boolean
   readonly hash: Record<string, unknown>
   readonly data: DataFrame
   readonly fn: (context: unknown, options?: BlockFnOptions) => string
@@ -357,6 +358,7 @@ const makeOptions = (
   const b = isBlock ? (node as AST.BlockStatement) : undefined
   return {
     name,
+    isBlock,
     hash,
     data: f.data,
     loc: start ? { line: start.line, column: start.column } : undefined,
@@ -624,12 +626,20 @@ export const makeContentForHelpers = (): { readonly contentFor: HelperFn; readon
       list.push(options.fn(this))
       return ""
     },
-    block: (...args: unknown[]) => {
+    block: function (this: unknown, ...args: unknown[]) {
       if (args.length < 2) return ""
       const key = String(args[0])
-      const val = (blocks.get(key) ?? []).join("\n")
-      blocks.delete(key)
-      return new SafeString(val)
+      const options = optsOf(args)
+      const registered = blocks.get(key)
+      if (registered && registered.length > 0) {
+        const val = registered.join("\n")
+        blocks.delete(key)
+        return new SafeString(val)
+      }
+      if (options?.isBlock) {
+        return new SafeString(options.fn(this))
+      }
+      return ""
     }
   }
 }

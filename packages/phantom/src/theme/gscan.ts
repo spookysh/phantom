@@ -27,8 +27,8 @@ const DEPRECATED_PATTERNS: ReadonlyArray<{
   },
   {
     code: "GS001-DEPR-PAGE-URL",
-    regex: /\{\{\s*page_url\b/,
-    message: "Replace deprecated `{{page_url}}` helper with `{{page_url}}` pagination context or `{{url}}`."
+    regex: /\{\{\s*pageUrl\b/,
+    message: "Replace deprecated `{{pageUrl}}` helper with `{{page_url}}`."
   },
   {
     code: "GS001-DEPR-IMAGE",
@@ -37,7 +37,7 @@ const DEPRECATED_PATTERNS: ReadonlyArray<{
   },
   {
     code: "GS001-DEPR-AUTHOR",
-    regex: /\{\{#?\s*author\s*\}\}/,
+    regex: /\{\{\s*author\s*\}\}/,
     message: "Consider replacing legacy single `{{author}}` with `{{authors}}` or `{{primary_author}}`."
   }
 ]
