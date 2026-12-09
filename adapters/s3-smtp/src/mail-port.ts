@@ -15,7 +15,7 @@ export interface WebhookMailPortConfig {
 
 /**
  * HTTP/Webhook `MailPort` adapter for transactional & bulk email delivery
- * (works with Resend, Postmark, Mailgun, or custom self-hosted HTTP mail relays).
+ * (works with Cloudflare Email Service, Amazon SES, Mailgun, or custom self-hosted HTTP mail relays).
  */
 export function makeWebhookMailPortLayer(config: WebhookMailPortConfig): Layer.Layer<MailPort> {
   const fetchFn = config.fetch ?? globalThis.fetch
