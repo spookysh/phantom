@@ -142,6 +142,79 @@ export interface PhantomProductRow {
   readonly yearly_price: number | null
   readonly currency: string | null
   readonly welcome_page_url: string | null
+  readonly trial_days?: number
+  readonly created_at: string
+  readonly updated_at: string
+}
+
+export interface PhantomBenefitRow {
+  readonly id: string
+  readonly product_id: string
+  readonly name: string
+  readonly slug: string
+  readonly sort_order: number
+  readonly created_at: string
+  readonly updated_at: string
+}
+
+export interface PhantomPaymentTierCatalogRow {
+  readonly tier_id: string
+  readonly payment_provider: "stripe" | "paddle"
+  readonly external_product_id: string
+  readonly external_price_monthly_id: string | null
+  readonly external_price_yearly_id: string | null
+  readonly tax_category: string | null
+  readonly created_at: string
+  readonly updated_at: string
+}
+
+export interface PhantomOfferRow {
+  readonly id: string
+  readonly name: string
+  readonly code: string
+  readonly tier_id: string
+  readonly payment_provider: "stripe" | "paddle"
+  readonly external_discount_id: string | null
+  readonly cadence: "month" | "year"
+  readonly currency: string | null
+  readonly discount_type: "percent" | "fixed" | "trial"
+  readonly discount_amount: number
+  readonly duration: "once" | "repeating" | "forever" | "trial"
+  readonly duration_in_months: number | null
+  readonly display_title: string | null
+  readonly display_description: string | null
+  readonly status: "active" | "archived"
+  readonly redemption_count: number
+  readonly created_at: string
+  readonly updated_at: string
+}
+
+export interface PhantomMemberSubscriptionRow {
+  readonly id: string
+  readonly member_id: string
+  readonly payment_provider: "stripe" | "paddle"
+  readonly external_subscription_id: string
+  readonly external_customer_id: string
+  readonly external_price_id: string | null
+  readonly tier_id: string | null
+  readonly status: "active" | "trialing" | "past_due" | "paused" | "canceled" | "unpaid" | "incomplete"
+  readonly cancel_at_period_end: number
+  readonly current_period_start: string | null
+  readonly current_period_end: string | null
+  readonly trial_start_at: string | null
+  readonly trial_end_at: string | null
+  readonly plan_amount: number
+  readonly plan_currency: string
+  readonly plan_interval: "month" | "year"
+  readonly card_last4: string | null
+  readonly updated_at: string
+}
+
+export interface PhantomMemberFeedbackRow {
+  readonly id: string
+  readonly member_id: string
+  readonly post_id: string
+  readonly score: number
   readonly created_at: string
   readonly updated_at: string
 }

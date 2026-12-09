@@ -129,6 +129,7 @@ const MIGRATION_STATEMENTS: ReadonlyArray<string> = [
     yearly_price INTEGER,
     currency TEXT,
     welcome_page_url TEXT,
+    trial_days INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`,
@@ -140,6 +141,67 @@ const MIGRATION_STATEMENTS: ReadonlyArray<string> = [
     sort_order INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS payment_tier_catalog (
+    tier_id TEXT NOT NULL,
+    payment_provider TEXT NOT NULL CHECK (payment_provider IN ('stripe', 'paddle')),
+    external_product_id TEXT NOT NULL,
+    external_price_monthly_id TEXT,
+    external_price_yearly_id TEXT,
+    tax_category TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (tier_id, payment_provider)
+  )`,
+  `CREATE TABLE IF NOT EXISTS offers (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    code TEXT NOT NULL UNIQUE,
+    tier_id TEXT NOT NULL,
+    payment_provider TEXT NOT NULL DEFAULT 'stripe' CHECK (payment_provider IN ('stripe', 'paddle')),
+    external_discount_id TEXT,
+    cadence TEXT NOT NULL DEFAULT 'month',
+    currency TEXT,
+    discount_type TEXT NOT NULL DEFAULT 'percent',
+    discount_amount INTEGER NOT NULL DEFAULT 0,
+    duration TEXT NOT NULL DEFAULT 'once',
+    duration_in_months INTEGER,
+    display_title TEXT,
+    display_description TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    redemption_count INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS member_subscriptions (
+    id TEXT PRIMARY KEY,
+    member_id TEXT NOT NULL,
+    payment_provider TEXT NOT NULL CHECK (payment_provider IN ('stripe', 'paddle')),
+    external_subscription_id TEXT NOT NULL,
+    external_customer_id TEXT NOT NULL,
+    external_price_id TEXT,
+    tier_id TEXT,
+    status TEXT NOT NULL,
+    cancel_at_period_end INTEGER NOT NULL DEFAULT 0,
+    current_period_start TEXT,
+    current_period_end TEXT,
+    trial_start_at TEXT,
+    trial_end_at TEXT,
+    plan_amount INTEGER NOT NULL DEFAULT 0,
+    plan_currency TEXT NOT NULL DEFAULT 'usd',
+    plan_interval TEXT NOT NULL DEFAULT 'month',
+    card_last4 TEXT,
+    updated_at TEXT NOT NULL,
+    UNIQUE(payment_provider, external_subscription_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS member_feedback (
+    id TEXT PRIMARY KEY,
+    member_id TEXT NOT NULL,
+    post_id TEXT NOT NULL,
+    score INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(member_id, post_id)
   )`,
   `CREATE TABLE IF NOT EXISTS newsletters (
     id TEXT PRIMARY KEY,
@@ -271,7 +333,10 @@ const MIGRATION_STATEMENTS: ReadonlyArray<string> = [
   `CREATE INDEX IF NOT EXISTS idx_posts_tags_post ON posts_tags(post_id)`,
   `CREATE INDEX IF NOT EXISTS idx_posts_tags_tag ON posts_tags(tag_id)`,
   `CREATE INDEX IF NOT EXISTS idx_posts_authors_post ON posts_authors(post_id)`,
-  `CREATE INDEX IF NOT EXISTS idx_phantom_translations_group ON phantom_post_translations(group_id)`
+  `CREATE INDEX IF NOT EXISTS idx_phantom_translations_group ON phantom_post_translations(group_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_member_subs_member ON member_subscriptions(member_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_member_subs_customer ON member_subscriptions(payment_provider, external_customer_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_offers_tier ON offers(tier_id, status)`
 ]
 
 export const DEFAULT_ROUTES_YAML = `routes:
@@ -342,6 +407,12 @@ export const runPhantomMigrations = (opts?: { readonly title?: string; readonly 
 
     for (const ddl of MIGRATION_STATEMENTS) {
       yield* sql.unsafe(ddl)
+    }
+
+    // Additive column migration for pre-existing databases created before trial_days existed.
+    const productCols = yield* sql<{ readonly name: string }>`PRAGMA table_info(products)`
+    if (!productCols.some((c) => c.name === "trial_days")) {
+      yield* sql.unsafe(`ALTER TABLE products ADD COLUMN trial_days INTEGER NOT NULL DEFAULT 0`)
     }
 
     for (const role of DEFAULT_ROLES) {

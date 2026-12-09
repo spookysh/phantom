@@ -63,7 +63,7 @@ export const base64UrlEncodeJson = (value: unknown): string =>
 export const base64UrlDecodeJson = <T = Record<string, unknown>>(b64u: string): T =>
   JSON.parse(decoder.decode(base64UrlDecodeBytes(b64u))) as T
 
-const constantTimeEqual = (a: Uint8Array, b: Uint8Array): boolean => {
+export const constantTimeEqual = (a: Uint8Array, b: Uint8Array): boolean => {
   if (a.length !== b.length) return false
   let diff = 0
   for (let i = 0; i < a.length; i++) {

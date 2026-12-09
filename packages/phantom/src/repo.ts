@@ -32,8 +32,13 @@ import { getStarterTheme, STARTER_THEMES, type ThemeSiteContext, validateTheme }
 import {
   type PhantomApiKeyRow,
   type PhantomAuthorApi,
+  type PhantomBenefitRow,
   type PhantomMediaRow,
+  type PhantomMemberFeedbackRow,
+  type PhantomMemberSubscriptionRow,
   type PhantomNewsletterRow,
+  type PhantomOfferRow,
+  type PhantomPaymentTierCatalogRow,
   type PhantomPostHydrated,
   type PhantomPostMetaRow,
   type PhantomPostRow,
@@ -1021,32 +1026,309 @@ export const listTiers = () =>
     return yield* sql<PhantomProductRow>`SELECT * FROM products ORDER BY created_at ASC`
   })
 
+export const getTierById = (tierId: string) =>
+  Effect.gen(function*() {
+    const sql = yield* SqlClient.SqlClient
+    const rows = yield* sql<PhantomProductRow>`SELECT * FROM products WHERE id = ${tierId} OR slug = ${tierId} LIMIT 1`
+    return rows[0] ?? null
+  })
+
+export const listTierBenefits = (productId?: string) =>
+  Effect.gen(function*() {
+    const sql = yield* SqlClient.SqlClient
+    if (productId) {
+      return yield* sql<PhantomBenefitRow>`
+        SELECT * FROM benefits WHERE product_id = ${productId} ORDER BY sort_order ASC, created_at ASC
+      `
+    }
+    return yield* sql<PhantomBenefitRow>`SELECT * FROM benefits ORDER BY sort_order ASC, created_at ASC`
+  })
+
 export const createTier = (input: {
+  readonly id?: string
   readonly name: string
   readonly slug?: string
   readonly description?: string | null
   readonly type?: "free" | "paid"
+  readonly visibility?: string
   readonly monthly_price?: number | null
   readonly yearly_price?: number | null
   readonly currency?: string | null
+  readonly welcome_page_url?: string | null
+  readonly trial_days?: number | null
+}) =>
+  Effect.gen(function*() {
+    const sql = yield* SqlClient.SqlClient
+    const now = nowIso()
+    const id = input.id ?? randomObjectId()
+    const slug = slugify(input.slug || input.name)
+    yield* sql`
+      INSERT INTO products (
+        id, name, slug, description, type, active, visibility,
+        monthly_price, yearly_price, currency, welcome_page_url, trial_days, created_at, updated_at
+      )
+      VALUES (
+        ${id}, ${input.name}, ${slug}, ${input.description ?? null}, ${input.type ?? "paid"},
+        1, ${input.visibility ?? "public"}, ${input.monthly_price ?? null}, ${input.yearly_price ?? null},
+        ${input.currency ?? "usd"}, ${input.welcome_page_url ?? null}, ${input.trial_days ?? 0}, ${now}, ${now}
+      )
+    `
+    return (yield* sql<PhantomProductRow>`SELECT * FROM products WHERE id = ${id}`)[0]!
+  })
+
+export const getTierCatalog = (tierId: string, provider?: "stripe" | "paddle") =>
+  Effect.gen(function*() {
+    const sql = yield* SqlClient.SqlClient
+    const rows = provider
+      ? yield* sql<PhantomPaymentTierCatalogRow>`
+          SELECT * FROM payment_tier_catalog
+          WHERE tier_id = ${tierId} AND payment_provider = ${provider}
+          LIMIT 1
+        `
+      : yield* sql<PhantomPaymentTierCatalogRow>`
+          SELECT * FROM payment_tier_catalog
+          WHERE tier_id = ${tierId}
+          ORDER BY updated_at DESC
+          LIMIT 1
+        `
+    return rows[0] ?? null
+  })
+
+export const listTierCatalogs = (provider?: "stripe" | "paddle") =>
+  Effect.gen(function*() {
+    const sql = yield* SqlClient.SqlClient
+    if (provider) {
+      return yield* sql<PhantomPaymentTierCatalogRow>`
+        SELECT * FROM payment_tier_catalog WHERE payment_provider = ${provider} ORDER BY tier_id ASC
+      `
+    }
+    return yield* sql<PhantomPaymentTierCatalogRow>`
+      SELECT * FROM payment_tier_catalog ORDER BY tier_id ASC, payment_provider ASC
+    `
+  })
+
+export const upsertTierCatalog = (input: {
+  readonly tier_id: string
+  readonly payment_provider: "stripe" | "paddle"
+  readonly external_product_id: string
+  readonly external_price_monthly_id?: string | null
+  readonly external_price_yearly_id?: string | null
+  readonly tax_category?: string | null
+}) =>
+  Effect.gen(function*() {
+    const sql = yield* SqlClient.SqlClient
+    const now = nowIso()
+    yield* sql`
+      INSERT INTO payment_tier_catalog (
+        tier_id, payment_provider, external_product_id,
+        external_price_monthly_id, external_price_yearly_id, tax_category,
+        created_at, updated_at
+      )
+      VALUES (
+        ${input.tier_id}, ${input.payment_provider}, ${input.external_product_id},
+        ${input.external_price_monthly_id ?? null}, ${input.external_price_yearly_id ?? null},
+        ${input.tax_category ?? null}, ${now}, ${now}
+      )
+      ON CONFLICT(tier_id, payment_provider) DO UPDATE SET
+        external_product_id = excluded.external_product_id,
+        external_price_monthly_id = excluded.external_price_monthly_id,
+        external_price_yearly_id = excluded.external_price_yearly_id,
+        tax_category = excluded.tax_category,
+        updated_at = excluded.updated_at
+    `
+    return (yield* getTierCatalog(input.tier_id, input.payment_provider))!
+  })
+
+export const listOffers = (opts?: { readonly status?: "active" | "archived"; readonly tierId?: string }) =>
+  Effect.gen(function*() {
+    const sql = yield* SqlClient.SqlClient
+    if (opts?.status && opts?.tierId) {
+      return yield* sql<PhantomOfferRow>`
+        SELECT * FROM offers WHERE status = ${opts.status} AND tier_id = ${opts.tierId} ORDER BY created_at DESC
+      `
+    }
+    if (opts?.status) {
+      return yield* sql<PhantomOfferRow>`
+        SELECT * FROM offers WHERE status = ${opts.status} ORDER BY created_at DESC
+      `
+    }
+    if (opts?.tierId) {
+      return yield* sql<PhantomOfferRow>`
+        SELECT * FROM offers WHERE tier_id = ${opts.tierId} ORDER BY created_at DESC
+      `
+    }
+    return yield* sql<PhantomOfferRow>`SELECT * FROM offers ORDER BY created_at DESC`
+  })
+
+export const getOfferById = (idOrCode: string) =>
+  Effect.gen(function*() {
+    const sql = yield* SqlClient.SqlClient
+    const rows = yield* sql<PhantomOfferRow>`
+      SELECT * FROM offers WHERE id = ${idOrCode} OR LOWER(code) = ${idOrCode.toLowerCase()} LIMIT 1
+    `
+    return rows[0] ?? null
+  })
+
+export const upsertOffer = (input: {
+  readonly id?: string
+  readonly name: string
+  readonly code: string
+  readonly tier_id: string
+  readonly payment_provider?: "stripe" | "paddle"
+  readonly external_discount_id?: string | null
+  readonly cadence?: "month" | "year"
+  readonly currency?: string | null
+  readonly discount_type?: "percent" | "fixed" | "trial"
+  readonly discount_amount?: number
+  readonly duration?: "once" | "repeating" | "forever" | "trial"
+  readonly duration_in_months?: number | null
+  readonly display_title?: string | null
+  readonly display_description?: string | null
+  readonly status?: "active" | "archived"
+  readonly redemption_count?: number
+}) =>
+  Effect.gen(function*() {
+    const sql = yield* SqlClient.SqlClient
+    const now = nowIso()
+    const id = input.id ?? randomObjectId()
+    yield* sql`
+      INSERT INTO offers (
+        id, name, code, tier_id, payment_provider, external_discount_id,
+        cadence, currency, discount_type, discount_amount, duration, duration_in_months,
+        display_title, display_description, status, redemption_count, created_at, updated_at
+      )
+      VALUES (
+        ${id}, ${input.name}, ${input.code}, ${input.tier_id},
+        ${input.payment_provider ?? "stripe"}, ${input.external_discount_id ?? null},
+        ${input.cadence ?? "month"}, ${input.currency ?? null},
+        ${input.discount_type ?? "percent"}, ${input.discount_amount ?? 0},
+        ${input.duration ?? "once"}, ${input.duration_in_months ?? null},
+        ${input.display_title ?? null}, ${input.display_description ?? null},
+        ${input.status ?? "active"}, ${input.redemption_count ?? 0}, ${now}, ${now}
+      )
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        code = excluded.code,
+        tier_id = excluded.tier_id,
+        payment_provider = excluded.payment_provider,
+        external_discount_id = excluded.external_discount_id,
+        cadence = excluded.cadence,
+        currency = excluded.currency,
+        discount_type = excluded.discount_type,
+        discount_amount = excluded.discount_amount,
+        duration = excluded.duration,
+        duration_in_months = excluded.duration_in_months,
+        display_title = excluded.display_title,
+        display_description = excluded.display_description,
+        status = excluded.status,
+        redemption_count = excluded.redemption_count,
+        updated_at = excluded.updated_at
+    `
+    return (yield* sql<PhantomOfferRow>`SELECT * FROM offers WHERE id = ${id} LIMIT 1`)[0]!
+  })
+
+export const listMemberSubscriptions = (memberId: string) =>
+  Effect.gen(function*() {
+    const sql = yield* SqlClient.SqlClient
+    return yield* sql<PhantomMemberSubscriptionRow>`
+      SELECT * FROM member_subscriptions WHERE member_id = ${memberId} ORDER BY updated_at DESC
+    `
+  })
+
+export const getMemberSubscriptionByIdOrExternal = (idOrExternalId: string) =>
+  Effect.gen(function*() {
+    const sql = yield* SqlClient.SqlClient
+    const rows = yield* sql<PhantomMemberSubscriptionRow>`
+      SELECT * FROM member_subscriptions
+      WHERE id = ${idOrExternalId} OR external_subscription_id = ${idOrExternalId}
+      LIMIT 1
+    `
+    return rows[0] ?? null
+  })
+
+export const upsertMemberSubscription = (input: {
+  readonly id?: string
+  readonly member_id: string
+  readonly payment_provider: "stripe" | "paddle"
+  readonly external_subscription_id: string
+  readonly external_customer_id: string
+  readonly external_price_id?: string | null
+  readonly tier_id?: string | null
+  readonly status: PhantomMemberSubscriptionRow["status"]
+  readonly cancel_at_period_end?: boolean | number
+  readonly current_period_start?: string | null
+  readonly current_period_end?: string | null
+  readonly trial_start_at?: string | null
+  readonly trial_end_at?: string | null
+  readonly plan_amount?: number
+  readonly plan_currency?: string
+  readonly plan_interval?: "month" | "year"
+  readonly card_last4?: string | null
+}) =>
+  Effect.gen(function*() {
+    const sql = yield* SqlClient.SqlClient
+    const now = nowIso()
+    const id = input.id ?? randomObjectId()
+    const cancelFlag = input.cancel_at_period_end === true || input.cancel_at_period_end === 1 ? 1 : 0
+    yield* sql`
+      INSERT INTO member_subscriptions (
+        id, member_id, payment_provider, external_subscription_id, external_customer_id,
+        external_price_id, tier_id, status, cancel_at_period_end,
+        current_period_start, current_period_end, trial_start_at, trial_end_at,
+        plan_amount, plan_currency, plan_interval, card_last4, updated_at
+      )
+      VALUES (
+        ${id}, ${input.member_id}, ${input.payment_provider}, ${input.external_subscription_id},
+        ${input.external_customer_id}, ${input.external_price_id ?? null}, ${input.tier_id ?? null},
+        ${input.status}, ${cancelFlag}, ${input.current_period_start ?? null}, ${input.current_period_end ?? null},
+        ${input.trial_start_at ?? null}, ${input.trial_end_at ?? null},
+        ${input.plan_amount ?? 0}, ${(input.plan_currency ?? "usd").toLowerCase()},
+        ${input.plan_interval ?? "month"}, ${input.card_last4 ?? null}, ${now}
+      )
+      ON CONFLICT(payment_provider, external_subscription_id) DO UPDATE SET
+        member_id = excluded.member_id,
+        external_customer_id = excluded.external_customer_id,
+        external_price_id = excluded.external_price_id,
+        tier_id = excluded.tier_id,
+        status = excluded.status,
+        cancel_at_period_end = excluded.cancel_at_period_end,
+        current_period_start = excluded.current_period_start,
+        current_period_end = excluded.current_period_end,
+        trial_start_at = excluded.trial_start_at,
+        trial_end_at = excluded.trial_end_at,
+        plan_amount = excluded.plan_amount,
+        plan_currency = excluded.plan_currency,
+        plan_interval = excluded.plan_interval,
+        card_last4 = excluded.card_last4,
+        updated_at = excluded.updated_at
+    `
+    return (yield* sql<PhantomMemberSubscriptionRow>`
+      SELECT * FROM member_subscriptions
+      WHERE payment_provider = ${input.payment_provider}
+        AND external_subscription_id = ${input.external_subscription_id}
+      LIMIT 1
+    `)[0]!
+  })
+
+export const recordMemberFeedback = (input: {
+  readonly member_id: string
+  readonly post_id: string
+  readonly score: 0 | 1
 }) =>
   Effect.gen(function*() {
     const sql = yield* SqlClient.SqlClient
     const now = nowIso()
     const id = randomObjectId()
-    const slug = slugify(input.slug || input.name)
     yield* sql`
-      INSERT INTO products (
-        id, name, slug, description, type, active, visibility,
-        monthly_price, yearly_price, currency, welcome_page_url, created_at, updated_at
-      )
-      VALUES (
-        ${id}, ${input.name}, ${slug}, ${input.description ?? null}, ${input.type ?? "paid"},
-        1, 'public', ${input.monthly_price ?? null}, ${input.yearly_price ?? null},
-        ${input.currency ?? "usd"}, NULL, ${now}, ${now}
-      )
+      INSERT INTO member_feedback (id, member_id, post_id, score, created_at, updated_at)
+      VALUES (${id}, ${input.member_id}, ${input.post_id}, ${input.score}, ${now}, ${now})
+      ON CONFLICT(member_id, post_id) DO UPDATE SET
+        score = excluded.score,
+        updated_at = excluded.updated_at
     `
-    return (yield* sql<PhantomProductRow>`SELECT * FROM products WHERE id = ${id}`)[0]!
+    return (yield* sql<PhantomMemberFeedbackRow>`
+      SELECT * FROM member_feedback WHERE member_id = ${input.member_id} AND post_id = ${input.post_id} LIMIT 1
+    `)[0]!
   })
 
 export const listNewsletters = () =>
@@ -1420,19 +1702,142 @@ export const searchReplaceUrls = (input: { readonly fromUrl: string; readonly to
 
 export const exportSiteJson = (siteUrl: string) =>
   Effect.gen(function*() {
-    const [postsRes, tags, users, settings, tiers, newsletters, snippets, redirects, translations, routesYaml] =
-      yield* Effect.all([
-        listPosts({ siteUrl, type: "all", status: "all", limit: 10000, includePrivateAuthors: true }),
-        listTags(siteUrl),
-        listUsers(siteUrl, true),
-        getSettingsList(),
-        listTiers(),
-        listNewsletters(),
-        listSnippets(),
-        listRedirects(),
-        listTranslationGroups(),
-        getRoutesYaml()
-      ])
+    const [
+      postsRes,
+      tags,
+      users,
+      settings,
+      tiers,
+      benefits,
+      catalogs,
+      offers,
+      newsletters,
+      snippets,
+      redirects,
+      translations,
+      routesYaml
+    ] = yield* Effect.all([
+      listPosts({ siteUrl, type: "all", status: "all", limit: 10000, includePrivateAuthors: true }),
+      listTags(siteUrl),
+      listUsers(siteUrl, true),
+      getSettingsList(),
+      listTiers(),
+      listTierBenefits(),
+      listTierCatalogs(),
+      listOffers(),
+      listNewsletters(),
+      listSnippets(),
+      listRedirects(),
+      listTranslationGroups(),
+      getRoutesYaml()
+    ])
+
+    const benefitsByProduct = new Map<string, Array<PhantomBenefitRow>>()
+    for (const b of benefits) {
+      const list = benefitsByProduct.get(b.product_id) ?? []
+      list.push(b)
+      benefitsByProduct.set(b.product_id, list)
+    }
+
+    const stripeCatalogByTier = new Map<string, PhantomPaymentTierCatalogRow>()
+    for (const c of catalogs) {
+      if (c.payment_provider === "stripe") {
+        stripeCatalogByTier.set(c.tier_id, c)
+      }
+    }
+
+    const exportedProducts = tiers.map((tier) => {
+      const stripeCat = stripeCatalogByTier.get(tier.id)
+      const tierBenefits = (benefitsByProduct.get(tier.id) ?? []).map((b) => b.name)
+      return {
+        ...tier,
+        trial_days: tier.trial_days ?? 0,
+        benefits: tierBenefits,
+        ...(stripeCat
+          ? {
+              monthly_price_id: stripeCat.external_price_monthly_id,
+              yearly_price_id: stripeCat.external_price_yearly_id
+            }
+          : {})
+      }
+    })
+
+    const stripeProducts: Array<{
+      readonly id: string
+      readonly product_id: string
+      readonly stripe_product_id: string
+    }> = []
+    const stripePrices: Array<{
+      readonly id: string
+      readonly stripe_price_id: string
+      readonly stripe_product_id: string
+      readonly active: boolean
+      readonly nickname: string
+      readonly currency: string
+      readonly amount: number
+      readonly type: "recurring"
+      readonly interval: "month" | "year"
+    }> = []
+
+    for (const tier of tiers) {
+      const stripeCat = stripeCatalogByTier.get(tier.id)
+      if (!stripeCat) continue
+      stripeProducts.push({
+        id: `sp_${tier.id}`,
+        product_id: tier.id,
+        stripe_product_id: stripeCat.external_product_id
+      })
+      const currency = (tier.currency ?? "usd").toLowerCase()
+      if (stripeCat.external_price_monthly_id && tier.monthly_price !== null) {
+        stripePrices.push({
+          id: `spr_${tier.id}_month`,
+          stripe_price_id: stripeCat.external_price_monthly_id,
+          stripe_product_id: stripeCat.external_product_id,
+          active: true,
+          nickname: "Monthly",
+          currency,
+          amount: tier.monthly_price,
+          type: "recurring",
+          interval: "month"
+        })
+      }
+      if (stripeCat.external_price_yearly_id && tier.yearly_price !== null) {
+        stripePrices.push({
+          id: `spr_${tier.id}_year`,
+          stripe_price_id: stripeCat.external_price_yearly_id,
+          stripe_product_id: stripeCat.external_product_id,
+          active: true,
+          nickname: "Yearly",
+          currency,
+          amount: tier.yearly_price,
+          type: "recurring",
+          interval: "year"
+        })
+      }
+    }
+
+    const exportedOffers = offers.map((o) => ({
+      id: o.id,
+      name: o.name,
+      code: o.code,
+      product_id: o.tier_id,
+      ...(o.payment_provider === "stripe" ? { stripe_coupon_id: o.external_discount_id } : {}),
+      payment_provider: o.payment_provider,
+      external_discount_id: o.external_discount_id,
+      interval: o.cadence,
+      currency: o.currency,
+      discount_type: o.discount_type,
+      discount_amount: o.discount_amount,
+      duration: o.duration,
+      duration_in_months: o.duration_in_months,
+      portal_title: o.display_title,
+      portal_description: o.display_description,
+      status: o.status,
+      redemption_count: o.redemption_count,
+      created_at: o.created_at,
+      updated_at: o.updated_at
+    }))
+
     return {
       db: [
         {
@@ -1445,7 +1850,14 @@ export const exportSiteJson = (siteUrl: string) =>
             tags,
             users,
             settings,
-            products: tiers,
+            products: exportedProducts,
+            offers: exportedOffers,
+            ...(stripeProducts.length > 0
+              ? {
+                  stripe_products: stripeProducts,
+                  stripe_prices: stripePrices
+                }
+              : {}),
             newsletters,
             snippets,
             redirects,

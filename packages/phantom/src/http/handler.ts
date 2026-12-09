@@ -64,7 +64,12 @@ export const createPhantomHandler = (options: PhantomHandlerExtendedOptions): ((
       }
 
       if (pathname.startsWith("/members/api")) {
-        return await runEffect(handleMembersApi(req, url, siteUrl))
+        return await runEffect(
+          handleMembersApi(req, url, siteUrl, {
+            siteId: options.siteId,
+            integritySecret: options.jwtSecret
+          })
+        )
       }
 
       if (pathname === "/ghost" || pathname.startsWith("/ghost/")) {

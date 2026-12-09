@@ -2,9 +2,14 @@ export { PHANTOM_VERSION, escapeHtml, escapeXml, normalizeSiteUrl, nowIso, slugi
 export type {
   PhantomApiKeyRow,
   PhantomAuthorApi,
+  PhantomBenefitRow,
   PhantomHandlerOptions,
   PhantomMediaRow,
+  PhantomMemberFeedbackRow,
+  PhantomMemberSubscriptionRow,
   PhantomNewsletterRow,
+  PhantomOfferRow,
+  PhantomPaymentTierCatalogRow,
   PhantomPorts,
   PhantomPostHydrated,
   PhantomPostMetaRow,
@@ -20,6 +25,24 @@ export type {
   PhantomUserRow,
   PhantomWebhookRow
 } from "./types.ts"
+
+export {
+  createTier,
+  exportSiteJson,
+  getMemberSubscriptionByIdOrExternal,
+  getOfferById,
+  getTierById,
+  getTierCatalog,
+  listMemberSubscriptions,
+  listOffers,
+  listTierBenefits,
+  listTierCatalogs,
+  listTiers,
+  recordMemberFeedback,
+  upsertMemberSubscription,
+  upsertOffer,
+  upsertTierCatalog
+} from "./repo.ts"
 
 export { DEFAULT_ROUTES_YAML, runPhantomMigrations } from "./db/migrations.ts"
 
@@ -138,3 +161,33 @@ export type {
 export { createPhantomHandler } from "./http/handler.ts"
 export type { PhantomHandlerExtendedOptions } from "./http/handler.ts"
 export { ADMIN_SESSION_COOKIE } from "./http/admin.ts"
+export { MEMBER_SESSION_COOKIE, LEGACY_MEMBER_SESSION_COOKIE } from "./http/members.ts"
+
+export {
+  DirectStripePaymentAdapter,
+  NoopPaymentAdapter,
+  NoopPaymentLayer,
+  PADDLE_API_VERSION,
+  PADDLE_LIVE_API_BASE_URL,
+  PADDLE_SANDBOX_API_BASE_URL,
+  PaddleBillingPaymentAdapter,
+  STRIPE_API_BASE_URL,
+  STRIPE_API_VERSION,
+  createMockPaymentAdapter,
+  extractStripeSubscriptionPeriod,
+  getCurrencyDecimalPlaces,
+  majorUnitsToMinorUnits,
+  makeDirectStripePaymentLayer,
+  makeMockPaymentLayer,
+  makePaddleBillingPaymentLayer,
+  toPaddleMinorUnitString,
+  verifyPaddleWebhookSignature,
+  verifyStripeWebhookSignature
+} from "./payments/index.ts"
+export type {
+  DirectStripePaymentAdapterConfig,
+  MockPaymentOptions,
+  MockPaymentState,
+  PaddleBillingPaymentAdapterConfig,
+  StripeSubscriptionLike
+} from "./payments/index.ts"

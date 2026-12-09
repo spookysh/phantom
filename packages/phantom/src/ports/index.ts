@@ -126,6 +126,37 @@ export interface CommentPortShape {
 }
 export class CommentPort extends Context.Service<CommentPort, CommentPortShape>()("@spookysh/phantom/ports/CommentPort") {}
 
+export type PaymentProvider = "stripe" | "paddle"
+
+export type SubscriptionStatus =
+  | "active"
+  | "trialing"
+  | "past_due"
+  | "paused"
+  | "canceled"
+  | "unpaid"
+  | "incomplete"
+
+export interface MemberSubscriptionView {
+  readonly id: string
+  readonly paymentProvider: PaymentProvider
+  readonly externalSubscriptionId: string
+  readonly externalCustomerId: string
+  readonly externalPriceId: string | null
+  readonly tierId: string | null
+  readonly status: SubscriptionStatus
+  readonly cancelAtPeriodEnd: boolean
+  readonly currentPeriodStart: string | null
+  readonly currentPeriodEnd: string | null
+  readonly trialStartAt: string | null
+  readonly trialEndAt: string | null
+  readonly planAmount: number
+  readonly planCurrency: string
+  readonly planInterval: "month" | "year"
+  readonly cardLast4: string | null
+  readonly updatedAt: string
+}
+
 export interface AudienceMemberRecord {
   readonly id: string
   readonly email: string
@@ -135,6 +166,10 @@ export interface AudienceMemberRecord {
   readonly tierIds: ReadonlyArray<string>
   readonly newsletterIds: ReadonlyArray<string>
   readonly createdAt: string
+  readonly paymentProvider?: PaymentProvider | null
+  readonly externalCustomerId?: string | null
+  readonly stripeCustomerId?: string | null
+  readonly subscriptions?: ReadonlyArray<MemberSubscriptionView>
 }
 export interface AudiencePortShape {
   readonly findByEmail: (email: string) => Effect.Effect<AudienceMemberRecord | null, PortError>
@@ -200,4 +235,163 @@ export interface RouteLifecycleHookShape {
 }
 export class RouteLifecycleHook extends Context.Service<RouteLifecycleHook, RouteLifecycleHookShape>()(
   "@spookysh/phantom/ports/RouteLifecycleHook"
+) {}
+
+export class PaymentError extends Data.TaggedError("PaymentError")<{
+  readonly kind:
+    | "NOT_CONFIGURED"
+    | "UNAUTHORIZED"
+    | "VALIDATION_ERROR"
+    | "STAGING_BLOCKED"
+    | "DOMAIN_NOT_APPROVED"
+    | "PROVIDER_ERROR"
+    | "RATE_LIMITED"
+  readonly provider?: PaymentProvider
+  readonly message: string
+  readonly providerCode?: string
+}> {}
+
+export type PaymentDomainApprovalStatus =
+  | "approved"
+  | "pending_review"
+  | "in_review"
+  | "action_required"
+  | "rejected"
+  | "not_submitted"
+
+export interface PaymentProviderStatus {
+  readonly provider: PaymentProvider | null
+  readonly connected: boolean
+  readonly livemode: boolean
+  /** Stripe publishable key (pk_...) or Paddle client-side token (live_.../test_...) */
+  readonly clientPublicKey: string | null
+  readonly defaultCurrency: string | null
+  /** Ready to accept live payments (Stripe charges_enabled; Paddle domain approved) */
+  readonly checkoutReady: boolean
+  /** Paddle-specific domain approval status; always "approved" for Stripe */
+  readonly domainApprovalStatus: PaymentDomainApprovalStatus
+  /** Checkout UX capability advertised to Portal */
+  readonly checkoutMode: "redirect" | "overlay_or_redirect"
+}
+
+export interface SyncTierCatalogInput {
+  readonly tierId: string
+  readonly siteId?: string
+  readonly name: string
+  readonly description: string | null
+  readonly currency: string
+  readonly monthlyPriceCents: number | null
+  readonly yearlyPriceCents: number | null
+  readonly trialDays: number
+  /** Paddle tax category (e.g. "saas" | "digital-goods" | "ebooks"); ignored by Stripe */
+  readonly taxCategory?: string | null
+  readonly existingExternalProductId: string | null
+  readonly existingExternalPriceMonthlyId: string | null
+  readonly existingExternalPriceYearlyId: string | null
+}
+
+export interface SyncTierCatalogResult {
+  readonly provider: PaymentProvider
+  readonly externalProductId: string
+  readonly externalPriceMonthlyId: string | null
+  readonly externalPriceYearlyId: string | null
+}
+
+export interface CreateOfferDiscountInput {
+  readonly offerId: string
+  readonly siteId?: string
+  readonly name: string
+  readonly code: string
+  readonly discountType: "percent" | "fixed" | "trial"
+  readonly amount: number
+  readonly currency: string | null
+  readonly duration: "once" | "repeating" | "forever"
+  readonly durationInMonths: number | null
+  readonly restrictToPriceIds?: ReadonlyArray<string>
+}
+
+export interface CreateOfferDiscountResult {
+  readonly provider: PaymentProvider
+  readonly externalDiscountId: string
+}
+
+export interface CreateCheckoutSessionInput {
+  readonly siteId: string
+  readonly siteUrl: string
+  readonly memberId: string | null
+  readonly externalCustomerId: string | null
+  readonly customerEmail: string | null
+  readonly customerName?: string | null
+  readonly externalPriceId: string
+  readonly tierId: string
+  readonly trialDays: number | null
+  readonly externalDiscountId: string | null
+  readonly offerId: string | null
+  readonly successUrl: string
+  readonly cancelUrl: string
+  readonly idempotencyKey: string
+}
+
+export interface CreateCheckoutSessionResult {
+  readonly provider: PaymentProvider
+  /** Stripe Checkout Session ID (cs_...) or Paddle Transaction ID (txn_...) */
+  readonly sessionId: string
+  /** Always populated: Stripe hosted URL OR https://<site>/_spooky/checkout?_ptxn=txn_... */
+  readonly url: string
+  /** Populated for Paddle overlay checkout (txn_...) */
+  readonly overlayTransactionId?: string
+  /** Public client token (Paddle live_/test_ or Stripe pk_) */
+  readonly clientPublicKey?: string | null
+}
+
+export interface CreateBillingPortalSessionInput {
+  readonly externalCustomerId: string
+  readonly externalSubscriptionIds?: ReadonlyArray<string>
+  readonly returnUrl: string
+  readonly flow: "manage" | "payment_method_update"
+  readonly idempotencyKey: string
+}
+
+export interface CreateBillingPortalSessionResult {
+  readonly provider: PaymentProvider
+  readonly url: string
+  readonly via: "stripe_billing_portal" | "stripe_setup_checkout" | "paddle_customer_portal"
+}
+
+export interface UpdateSubscriptionInput {
+  readonly externalSubscriptionId: string
+  readonly cancelAtPeriodEnd?: boolean
+  readonly cancellationReason?: string | null
+  readonly newExternalPriceId?: string
+  readonly prorationMode?: "prorate_immediately" | "prorate_next_period" | "none"
+  readonly idempotencyKey: string
+}
+
+export interface UpdateSubscriptionResult {
+  readonly provider: PaymentProvider
+  readonly externalSubscriptionId: string
+  readonly status: SubscriptionStatus
+  readonly cancelAtPeriodEnd: boolean
+  readonly currentPeriodEnd: string | null
+}
+
+export interface PaymentPortShape {
+  readonly getStatus: () => Effect.Effect<PaymentProviderStatus, PaymentError>
+  readonly syncTierCatalog: (input: SyncTierCatalogInput) => Effect.Effect<SyncTierCatalogResult, PaymentError>
+  readonly createOfferDiscount: (
+    input: CreateOfferDiscountInput
+  ) => Effect.Effect<CreateOfferDiscountResult, PaymentError>
+  readonly createCheckoutSession: (
+    input: CreateCheckoutSessionInput
+  ) => Effect.Effect<CreateCheckoutSessionResult, PaymentError>
+  readonly createBillingPortalSession: (
+    input: CreateBillingPortalSessionInput
+  ) => Effect.Effect<CreateBillingPortalSessionResult, PaymentError>
+  readonly updateSubscription: (
+    input: UpdateSubscriptionInput
+  ) => Effect.Effect<UpdateSubscriptionResult, PaymentError>
+}
+
+export class PaymentPort extends Context.Service<PaymentPort, PaymentPortShape>()(
+  "@spookysh/phantom/ports/PaymentPort"
 ) {}
