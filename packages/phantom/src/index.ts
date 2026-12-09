@@ -110,6 +110,7 @@ export type {
   GhostHeadOptions,
   StarterThemeBundle,
   ThemePaginationContext,
+  ThemeMemberContext,
   ThemeRenderData,
   ThemeSiteContext
 } from "./theme/index.ts"

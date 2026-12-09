@@ -114,8 +114,20 @@ export interface ThemePaginationContext {
   readonly limit: number
 }
 
+export interface ThemeMemberContext {
+  readonly id?: string
+  readonly uuid?: string
+  readonly email: string
+  readonly name?: string | null
+  readonly firstname?: string | null
+  readonly status?: string
+  readonly paid?: boolean
+  readonly subscribed?: boolean
+}
+
 export interface ThemeRenderData {
   readonly site: ThemeSiteContext
+  readonly member?: ThemeMemberContext | null
   readonly contexts: ReadonlyArray<string>
   readonly metaTitle: string
   readonly metaDescription?: string | null
@@ -1176,7 +1188,7 @@ export const renderThemeTemplate = (
     custom: mergedCustom,
     config: { posts_per_page: data.pagination?.limit ?? pkgConfig.postsPerPage ?? 15 },
     page: { show_title_and_feature_image: data.showTitleAndFeatureImage ?? true },
-    member: null,
+    member: data.member ?? null,
     labs: { subscribers: false },
     setting: { paid_members_enabled: Boolean(safeSite.paid_members_enabled) }
   }

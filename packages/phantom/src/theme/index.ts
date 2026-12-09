@@ -15,6 +15,7 @@ export {
 export type {
   GhostHeadOptions,
   ThemePaginationContext,
+  ThemeMemberContext,
   ThemeRenderData,
   ThemeSiteContext
 } from "./renderer.ts"
