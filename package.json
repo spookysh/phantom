@@ -8,8 +8,9 @@
   "scripts": {
     "build:wasm": "bash scripts/build-wasm.sh",
     "verify:firewall": "bun scripts/verify-zero-cloud-leak.ts",
-    "typecheck": "pnpm -r typecheck",
+    "typecheck": "pnpm -r --parallel --workspace-concurrency=16 typecheck",
     "test": "pnpm -r test",
+    "check:fast": "pnpm verify:firewall && pnpm typecheck",
     "check": "pnpm verify:firewall && pnpm typecheck && pnpm test"
   },
   "devDependencies": {
