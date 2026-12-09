@@ -59,4 +59,4 @@ build_pkg() {
 }
 
 build_pkg "phantom-wasm" "phantom_wasm" "$ROOT/crates/phantom-wasm/pkg" "-O3" "-C target-feature=+simd128" "--enable-simd --enable-bulk-memory --enable-nontrapping-float-to-int"
-build_pkg "spooky-walrus" "spooky_walrus" "$ROOT/crates/spooky-walrus/pkg" "-Oz" "" "--enable-bulk-memory --enable-nontrapping-float-to-int"
+build_pkg "phantom-walrus" "phantom_walrus" "$ROOT/crates/phantom-walrus/pkg" "-Oz" "" "--enable-bulk-memory --enable-nontrapping-float-to-int"

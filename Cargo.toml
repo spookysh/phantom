@@ -1,14 +1,14 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/spooky-simd",
-    "crates/spooky-json",
-    "crates/spooky-html",
-    "crates/spooky-markdown",
-    "crates/spooky-kernels",
-    "crates/spooky-walrus",
-    "crates/spooky-ext-host",
-    "crates/spooky-plugin-sdk",
+    "crates/phantom-simd",
+    "crates/phantom-json",
+    "crates/phantom-html",
+    "crates/phantom-markdown",
+    "crates/phantom-kernels",
+    "crates/phantom-walrus",
+    "crates/phantom-ext-host",
+    "crates/phantom-plugin-sdk",
     "crates/phantom-lexical",
     "crates/phantom-koenig",
     "crates/phantom-core",
@@ -19,7 +19,7 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-license = "Apache-2.0"
+license = "MIT"
 repository = "https://github.com/spookysh/phantom"
 homepage = "https://spooky.sh"
 

@@ -168,7 +168,7 @@ export interface PhantomWasmApi {
 
 /**
  * Returns a ready-to-use typed facade over `crates/phantom-wasm` (Koenig 22 cards, Lexical,
- * CommonMark/GFM Markdown, SIMD HTML, Zstd, ZIP, CSV, bcrypt, Walrus Blob IDs, and `spooky-ext-host`).
+ * CommonMark/GFM Markdown, SIMD HTML, Zstd, ZIP, CSV, bcrypt, Walrus Blob IDs, and `phantom-ext-host`).
  */
 export async function loadPhantomWasm(source?: InitInput): Promise<PhantomWasmApi> {
   const out = await ensurePhantomWasm(source)

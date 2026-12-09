@@ -1,0 +1,13 @@
+[package]
+name = "phantom-html"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "HTML5 entity decoder, linkedom normalizer, XSS sanitizers, reading time, and search extractor for Spooky"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+phantom-simd = { path = "../phantom-simd" }
+phantom-json = { path = "../phantom-json" }

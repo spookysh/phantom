@@ -10,6 +10,6 @@ name = "phantom_koenig"
 crate-type = ["rlib"]
 
 [dependencies]
-spooky-simd = { path = "../spooky-simd" }
-spooky-json = { path = "../spooky-json" }
-spooky-html = { path = "../spooky-html" }
+phantom-simd = { path = "../phantom-simd" }
+phantom-json = { path = "../phantom-json" }
+phantom-html = { path = "../phantom-html" }

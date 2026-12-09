@@ -1,10 +1,10 @@
 //! Canonical Typed Ghost 6.80 Document AST (`SpookyDocument`).
 //!
-//! Zero external dependencies: serializes and deserializes deterministically using `spooky_json`
+//! Zero external dependencies: serializes and deserializes deterministically using `phantom_json`
 //! so both WebAssembly (`phantom-wasm`) and Apple Native (`phantom-ffi` / Swift 6)
 //! share an identical typed wire representation.
 
-use spooky_json::{parse_json, push_json_f64, push_json_str, push_json_u64, JsonRef};
+use phantom_json::{parse_json, push_json_f64, push_json_str, push_json_u64, JsonRef};
 
 // Ghost Lexical inline format bitmask constants.
 pub const FORMAT_BOLD: u32 = 1;

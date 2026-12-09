@@ -10,8 +10,8 @@ name = "phantom_lexical"
 crate-type = ["rlib"]
 
 [dependencies]
-spooky-simd = { path = "../spooky-simd" }
-spooky-json = { path = "../spooky-json" }
-spooky-html = { path = "../spooky-html" }
-spooky-markdown = { path = "../spooky-markdown" }
+phantom-simd = { path = "../phantom-simd" }
+phantom-json = { path = "../phantom-json" }
+phantom-html = { path = "../phantom-html" }
+phantom-markdown = { path = "../phantom-markdown" }
 phantom-koenig = { path = "../phantom-koenig" }

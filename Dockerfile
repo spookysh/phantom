@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-# Spooky Phantom — Self-Hosted Single-Container Image (Apache-2.0)
+# Spooky Phantom — Self-Hosted Single-Container Image (MIT)
 # Runs the Ghost 6.80-compatible Phantom publishing engine.
 
 FROM oven/bun:1-alpine AS builder

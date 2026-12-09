@@ -6,14 +6,14 @@
 
 use std::borrow::Cow;
 
-use spooky_html::{
+use phantom_html::{
     escape_html_attr, escape_html_basic, escape_html_text, is_dangerous_url, kg_slugify,
     normalize_linkedom_html, sanitize_caption_html,
 };
-use spooky_json::{parse_json, push_i64, push_json_str, push_u64, JsonRef};
+use phantom_json::{parse_json, push_i64, push_json_str, push_u64, JsonRef};
 use phantom_koenig as cards;
-use spooky_markdown::render_markdown_into;
-use spooky_simd as simd;
+use phantom_markdown::render_markdown_into;
+use phantom_simd as simd;
 
 // ===============================================================================================================
 // 1. render_mobiledoc (src/lexical/index.ts)
@@ -226,8 +226,8 @@ pub fn render_mobiledoc(raw: &str) -> String {
 }
 
 fn render_mobiledoc_markers(
-    markers: spooky_json::JsonArray<'_, '_>,
-    markups: Option<spooky_json::JsonArray<'_, '_>>,
+    markers: phantom_json::JsonArray<'_, '_>,
+    markups: Option<phantom_json::JsonArray<'_, '_>>,
     out: &mut String,
 ) {
     let mut open_stack: Vec<MarkupTag> = Vec::with_capacity(4);
@@ -1296,7 +1296,7 @@ fn collect_text_content_depth(
     };
     let mut ntype: Option<&str> = None;
     let mut text: Option<&str> = None;
-    let mut children: Option<spooky_json::JsonArray<'_, '_>> = None;
+    let mut children: Option<phantom_json::JsonArray<'_, '_>> = None;
     for (k, v) in obj.iter() {
         match k {
             "type" => ntype = v.as_str(),
@@ -1598,7 +1598,7 @@ fn render_children_depth<'d, 'a>(
 
 #[inline]
 fn render_children_arr<'d, 'a>(
-    children: spooky_json::JsonArray<'d, 'a>,
+    children: phantom_json::JsonArray<'d, 'a>,
     ctx: &mut LexicalCtx<'_>,
     out: &mut String,
 ) -> Option<()> {
@@ -1606,7 +1606,7 @@ fn render_children_arr<'d, 'a>(
 }
 
 fn render_children_arr_depth<'d, 'a>(
-    children: spooky_json::JsonArray<'d, 'a>,
+    children: phantom_json::JsonArray<'d, 'a>,
     ctx: &mut LexicalCtx<'_>,
     out: &mut String,
     depth: usize,
@@ -1645,7 +1645,7 @@ fn render_children_arr_depth<'d, 'a>(
         let mut ntype: Option<&str> = None;
         let mut text: Option<&str> = None;
         let mut format: u32 = 0;
-        let mut grand_children: Option<spooky_json::JsonArray<'d, 'a>> = None;
+        let mut grand_children: Option<phantom_json::JsonArray<'d, 'a>> = None;
         for (k, v) in cobj.iter() {
             match k {
                 "type" => ntype = v.as_str(),
@@ -1770,7 +1770,7 @@ fn render_top_level(
     };
     let mut ntype: Option<&str> = None;
     let mut tag_opt: Option<&str> = None;
-    let mut children_opt: Option<spooky_json::JsonArray<'_, '_>> = None;
+    let mut children_opt: Option<phantom_json::JsonArray<'_, '_>> = None;
     for (k, v) in obj.iter() {
         match k {
             "type" => ntype = v.as_str(),

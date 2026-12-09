@@ -1,9 +1,9 @@
 use phantom_koenig::*;
-use spooky_json::parse_json;
+use phantom_json::parse_json;
 
 const SITE: &str = "https://blog.spooky.sh";
 
-fn render_with(json: &str, f: impl FnOnce(spooky_json::JsonRef<'_, '_>, &mut String)) -> String {
+fn render_with(json: &str, f: impl FnOnce(phantom_json::JsonRef<'_, '_>, &mut String)) -> String {
     let doc = parse_json(json).expect("valid card JSON");
     let mut out = String::new();
     f(doc.root(), &mut out);

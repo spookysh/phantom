@@ -12,10 +12,10 @@ crate-type = ["cdylib"]
 [dependencies]
 phantom-core = { path = "../phantom-core" }
 phantom-lexical = { path = "../phantom-lexical" }
-spooky-markdown = { path = "../spooky-markdown" }
-spooky-html = { path = "../spooky-html" }
-spooky-json = { path = "../spooky-json" }
-spooky-kernels = { path = "../spooky-kernels" }
-spooky-ext-host = { path = "../spooky-ext-host" }
+phantom-markdown = { path = "../phantom-markdown" }
+phantom-html = { path = "../phantom-html" }
+phantom-json = { path = "../phantom-json" }
+phantom-kernels = { path = "../phantom-kernels" }
+phantom-ext-host = { path = "../phantom-ext-host" }
 walrus-blob-encoder = { git = "https://github.com/unconfirmedlabs/walrus-blob-encoder", rev = "ee874f59741d44bca8a1d2bc7c35ef574082d86e", default-features = false }
 wasm-bindgen = "=0.2.127"

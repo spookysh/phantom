@@ -4,9 +4,9 @@ use phantom_koenig::{
     render_image_card, render_product_card, render_signup_card, render_toggle_card,
     render_video_card,
 };
-use spooky_json::parse_json;
+use phantom_json::parse_json;
 
-fn render_card(json: &str, f: impl FnOnce(spooky_json::JsonRef<'_, '_>, &mut String)) -> String {
+fn render_card(json: &str, f: impl FnOnce(phantom_json::JsonRef<'_, '_>, &mut String)) -> String {
     let doc = parse_json(json).expect("valid json");
     let mut out = String::new();
     f(doc.root(), &mut out);

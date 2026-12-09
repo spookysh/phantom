@@ -1,0 +1,14 @@
+[package]
+name = "phantom-walrus"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Standalone Walrus Reed-Solomon content-addressed Blob ID encoder/verifier for Spooky"
+
+[lib]
+name = "phantom_walrus"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+walrus-blob-encoder = { git = "https://github.com/unconfirmedlabs/walrus-blob-encoder", rev = "ee874f59741d44bca8a1d2bc7c35ef574082d86e", default-features = false }
+wasm-bindgen = "=0.2.127"

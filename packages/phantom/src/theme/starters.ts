@@ -30,7 +30,7 @@ const buildStarterTheme = (spec: ThemeVisualSpec): StarterThemeBundle => {
       description: spec.description,
       version: spec.version,
       engines: { ghost: ">=5.0.0" },
-      license: "Apache-2.0",
+      license: "MIT",
       config: {
         posts_per_page: 12,
         image_sizes: {

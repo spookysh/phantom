@@ -1,4 +1,4 @@
-# `spookysh/phantom` — Public OSS Repository Guidelines (Apache-2.0)
+# `spookysh/phantom` — Public OSS Repository Guidelines (MIT)
 
 1. **Zero Cloudflare IP Leakage (Hard CI Gate `scripts/verify-zero-cloud-leak.ts`):**
    - NEVER import or reference `@cloudflare/*`, `wrangler`, `@effect/sql-sqlite-do`, `@effect/sql-d1`, `cloudflare:workers`, `DurableObject*`, `R2Bucket`, `KVNamespace`, `D1Database`, `AnalyticsEngineDataset`, `ExecutionContext`, `wrangler.jsonc`, `SiteDO`, `PhantomSiteDO`, `SearchIndexDO`, `PostCommentsDO`, `CommentsIndexDO`, `AudienceDO`, `EmailDispatchDO`, `ExtensionDataDO`, `OverwatchDO`, `TENANTS_KV`, `SPRPK1`, `toast-blob`, `1_048_576`, `StoragePitr`, `spooky-admin-gate`, `spooky-preview-gate`, `_spooky/internal`, `_spooky/enter`, or `PLUGIN_SEAL_SECRET`.

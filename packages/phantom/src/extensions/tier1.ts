@@ -52,7 +52,7 @@ export function computePluginWalrusBlobId(
 }
 
 /**
- * Validates a Tier-1 WASM plugin binary against ABI v1 rules (`spooky-ext-host`),
+ * Validates a Tier-1 WASM plugin binary against ABI v1 rules (`phantom-ext-host`),
  * optional Ed25519 signature verification, and optional host `ExtensionStoragePort.verifyWasmBinary`.
  */
 export function validateTier1Plugin(
@@ -141,7 +141,7 @@ function flushPluginKvOps(
 
 /**
  * Runs a Tier-1 WASM plugin filter hook (`phantom:post_html`, `phantom:head_foot`, etc.)
- * inside the fuel-metered `spooky-ext-host` sandbox, syncing KV mutations back to `ExtensionStoragePort`.
+ * inside the fuel-metered `phantom-ext-host` sandbox, syncing KV mutations back to `ExtensionStoragePort`.
  */
 export function runTier1PluginFilter(
   manifest: Pick<InstalledWasmPluginManifest, "slug" | "fuelBudget">,
@@ -212,7 +212,7 @@ export function runTier1PluginFilter(
 
 /**
  * Runs a Tier-1 WASM plugin structured dispatch (`admin_render`, `admin_action`, `rest`)
- * inside `spooky-ext-host`, persisting KV mutations through `ExtensionStoragePort`.
+ * inside `phantom-ext-host`, persisting KV mutations through `ExtensionStoragePort`.
  */
 export function dispatchTier1Plugin(
   manifest: Pick<InstalledWasmPluginManifest, "slug" | "fuelBudget">,

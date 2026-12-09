@@ -14,14 +14,14 @@ use crate::document::{
     FORMAT_CODE, FORMAT_ITALIC, FORMAT_STRIKETHROUGH, FORMAT_SUBSCRIPT, FORMAT_SUPERSCRIPT,
     FORMAT_UNDERLINE,
 };
-use spooky_html::{
+use phantom_html::{
     escape_html_attr, escape_html_basic, plaintext_and_reading_minutes, sanitize_sandbox_html,
 };
-use spooky_json::{
+use phantom_json::{
     parse_json, push_json_f64, push_json_str, push_json_u64, JsonRef,
 };
 use phantom_lexical::{lexical_from_html, render_lexical_doc, render_lexical_full};
-use spooky_simd as simd;
+use phantom_simd as simd;
 
 // ============================================================================
 // Public Lifecycle Data Types

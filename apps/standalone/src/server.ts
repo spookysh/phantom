@@ -21,7 +21,7 @@ export interface StandaloneConfig {
   readonly mailWebhookUrl?: string
 }
 
-export const CLI_HELP_TEXT = `spooky-phantom — Self-hosted Spooky Phantom server (Apache-2.0)
+export const CLI_HELP_TEXT = `spooky-phantom — Self-hosted Spooky Phantom server (MIT)
 
 Usage:
   spooky-phantom [options]

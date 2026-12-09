@@ -4,8 +4,8 @@
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use phantom_core::{lifecycle, SpookyDocument, SPOOKY_CORE_VERSION};
-use spooky_html as html;
-use spooky_json as json;
+use phantom_html as html;
+use phantom_json as json;
 
 const MAX_FFI_INPUT_BYTES: usize = 64 * 1024 * 1024;
 

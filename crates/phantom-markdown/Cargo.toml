@@ -1,0 +1,14 @@
+[package]
+name = "phantom-markdown"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure-Rust CommonMark + GFM + Ghost markdown-it parity renderer for Spooky"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+phantom-simd = { path = "../phantom-simd" }
+phantom-json = { path = "../phantom-json" }
+phantom-html = { path = "../phantom-html" }

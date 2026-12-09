@@ -88,7 +88,7 @@ fn lexical_blocks_dangerous_links_codeblock_caption_xss_and_deep_nesting_dos() {
     assert!(packed.contains("<em>Safe caption</em>"));
 
     // Deeply nested list DoS fails gracefully instead of stack overflowing
-    // (rejected either by spooky_json's parser depth cap or phantom_lexical's depth cap)
+    // (rejected either by phantom_json's parser depth cap or phantom_lexical's depth cap)
     let mut deep = String::from(r#"{"type":"listitem","children":[{"type":"text","text":"leaf","format":0}]}"#);
     for _ in 0..80 {
         deep = format!(r#"{{"type":"list","tag":"ul","children":[{{"type":"listitem","children":[{deep}]}}]}}"#);

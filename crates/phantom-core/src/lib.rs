@@ -5,12 +5,12 @@
 //! - Apple & Android Native (`phantom-ffi`, C ABI + Swift 6 package)
 //! - Native Rust (`x86_64` / `aarch64`)
 
-pub use spooky_html as html;
-pub use spooky_json as json;
+pub use phantom_html as html;
+pub use phantom_json as json;
 pub use phantom_koenig as koenig;
 pub use phantom_lexical as lexical;
-pub use spooky_markdown as markdown;
-pub use spooky_simd as simd;
+pub use phantom_markdown as markdown;
+pub use phantom_simd as simd;
 
 pub mod document;
 pub mod lifecycle;

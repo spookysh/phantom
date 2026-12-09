@@ -2,13 +2,13 @@
 
 use std::collections::BTreeMap;
 
-use spooky_html::{
+use phantom_html::{
     decode_html_strict, encode_uri_component, escape_attr_decoded, escape_html_attr,
     escape_html_text, escape_text_decoded, is_dangerous_url, node_slugify, normalize_linkedom_html,
     sanitize_caption_html, sanitize_sandbox_html, write_normalized_attrs,
 };
-use spooky_json::{push_f64_compact, push_i64, push_u64, JsonRef};
-use spooky_simd as simd;
+use phantom_json::{push_f64_compact, push_i64, push_u64, JsonRef};
+use phantom_simd as simd;
 
 #[inline]
 fn safe_card_url(raw: &str) -> &str {
@@ -1114,7 +1114,7 @@ pub fn render_image_card(node: JsonRef<'_, '_>, site_url: &str, out: &mut String
             out.push_str("</a>");
         }
         if !caption.is_empty() {
-            let safe_caption = spooky_html::sanitize_caption_html(caption);
+            let safe_caption = phantom_html::sanitize_caption_html(caption);
             if !safe_caption.is_empty() {
                 out.push_str("<figcaption>");
                 normalize_linkedom_html(&safe_caption, out);
@@ -1274,7 +1274,7 @@ pub fn render_gallery_card(node: JsonRef<'_, '_>, site_url: &str, out: &mut Stri
         }
         out.push_str("</div>");
         if !caption.is_empty() {
-            let safe_caption = spooky_html::sanitize_caption_html(caption);
+            let safe_caption = phantom_html::sanitize_caption_html(caption);
             if !safe_caption.is_empty() {
                 out.push_str("<figcaption>");
                 normalize_linkedom_html(&safe_caption, out);
@@ -1419,7 +1419,7 @@ pub fn render_bookmark_card(node: JsonRef<'_, '_>, out: &mut String) {
         }
         out.push_str("</a>");
         if !caption.is_empty() {
-            let safe_caption = spooky_html::sanitize_caption_html(caption);
+            let safe_caption = phantom_html::sanitize_caption_html(caption);
             if !safe_caption.is_empty() {
                 out.push_str("<figcaption>");
                 normalize_linkedom_html(&safe_caption, out);
@@ -2569,7 +2569,7 @@ pub fn render_video_card(node: JsonRef<'_, '_>, out: &mut String) {
         out.push_str(MUTE_ICON_PATH_D);
         out.push_str("\" />\n                            </svg>\n                        </button>\n                        <input type=\"range\" class=\"kg-video-volume-slider\" max=\"100\" value=\"100\">\n                    </div>\n                </div>\n            </div>\n            ");
         if !caption.is_empty() {
-            let safe_caption = spooky_html::sanitize_caption_html(caption);
+            let safe_caption = phantom_html::sanitize_caption_html(caption);
             if !safe_caption.is_empty() {
                 out.push_str("<figcaption>");
                 normalize_linkedom_html(&safe_caption, out);
@@ -2595,7 +2595,7 @@ pub fn render_html_card(node: JsonRef<'_, '_>, out: &mut String) {
 #[cfg(test)]
 mod bench_tests {
     use super::*;
-    use spooky_json::parse_json;
+    use phantom_json::parse_json;
     use std::hint::black_box;
     use std::time::Instant;
 

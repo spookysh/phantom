@@ -1,13 +1,13 @@
-//! Thin WebAssembly facade over `phantom-core`, `spooky-ext-host`, and Walrus Blob ID encoding.
+//! Thin WebAssembly facade over `phantom-core`, `phantom-ext-host`, and Walrus Blob ID encoding.
 //!
 //! Exposes the full `phantom-core` canonical Ghost 6.80-compatible content lifecycle,
 //! Koenig 22-card renderers, Markdown, HTML, JSON, compute kernels, Tier-1 WASM plugin sandbox,
 //! and Walrus Blob ID encoding.
 
 use phantom_core::lifecycle;
-use spooky_html as html;
-use spooky_json as json;
-use spooky_kernels::{bcrypt, csv, zip, zstd_codec};
+use phantom_html as html;
+use phantom_json as json;
+use phantom_kernels::{bcrypt, csv, zip, zstd_codec};
 use phantom_lexical as lexical;
 use wasm_bindgen::prelude::*;
 
@@ -139,7 +139,7 @@ pub fn render_lexical_full(lexical_json: &str, site_url: &str) -> String {
 
 #[wasm_bindgen]
 pub fn render_markdown(markdown: &str) -> String {
-    spooky_markdown::render_markdown(markdown)
+    phantom_markdown::render_markdown(markdown)
 }
 
 #[wasm_bindgen]
@@ -293,11 +293,11 @@ pub fn crc32_update(previous_crc: u32, bytes: &[u8]) -> u32 {
     zip::crc32_ieee_update(previous_crc, bytes)
 }
 
-// ---- Tier-1 WASM Plugin Sandbox (`crates/spooky-ext-host`) ----
+// ---- Tier-1 WASM Plugin Sandbox (`crates/phantom-ext-host`) ----
 
 #[wasm_bindgen]
 pub fn wasm_plugin_validate(wasm_bytes: &[u8]) -> Result<String, JsError> {
-    spooky_ext_host::validate_plugin_wasm(wasm_bytes)
+    phantom_ext_host::validate_plugin_wasm(wasm_bytes)
         .map(|info| info.to_json())
         .map_err(|e| JsError::new(&e))
 }
@@ -308,7 +308,7 @@ pub fn wasm_plugin_verify_ed25519(
     payload: &[u8],
     signature: &[u8],
 ) -> Result<(), JsError> {
-    spooky_ext_host::verify_ed25519_signature(public_key, payload, signature)
+    phantom_ext_host::verify_ed25519_signature(public_key, payload, signature)
         .map_err(|e| JsError::new(&e))
 }
 
@@ -324,20 +324,20 @@ pub fn wasm_plugin_run_filter(
     max_memory_pages: u32,
     allow_kv: bool,
 ) -> Result<String, JsError> {
-    let limits = spooky_ext_host::ExecutionLimits {
+    let limits = phantom_ext_host::ExecutionLimits {
         fuel_limit: if fuel_limit.is_finite() && fuel_limit > 0.0 {
             fuel_limit as u64
         } else {
-            spooky_ext_host::DEFAULT_FUEL_LIMIT
+            phantom_ext_host::DEFAULT_FUEL_LIMIT
         },
         max_memory_pages: if max_memory_pages > 0 {
             max_memory_pages
         } else {
-            spooky_ext_host::DEFAULT_MAX_MEMORY_PAGES
+            phantom_ext_host::DEFAULT_MAX_MEMORY_PAGES
         },
         allow_kv,
     };
-    spooky_ext_host::run_filter(wasm_bytes, hook, input, ctx_json, kv_json, limits)
+    phantom_ext_host::run_filter(wasm_bytes, hook, input, ctx_json, kv_json, limits)
         .map(|res| res.to_json())
         .map_err(|e| JsError::new(&e))
 }
@@ -351,20 +351,20 @@ pub fn wasm_plugin_dispatch(
     max_memory_pages: u32,
     allow_kv: bool,
 ) -> Result<String, JsError> {
-    let limits = spooky_ext_host::ExecutionLimits {
+    let limits = phantom_ext_host::ExecutionLimits {
         fuel_limit: if fuel_limit.is_finite() && fuel_limit > 0.0 {
             fuel_limit as u64
         } else {
-            spooky_ext_host::DEFAULT_FUEL_LIMIT
+            phantom_ext_host::DEFAULT_FUEL_LIMIT
         },
         max_memory_pages: if max_memory_pages > 0 {
             max_memory_pages
         } else {
-            spooky_ext_host::DEFAULT_MAX_MEMORY_PAGES
+            phantom_ext_host::DEFAULT_MAX_MEMORY_PAGES
         },
         allow_kv,
     };
-    spooky_ext_host::run_dispatch(wasm_bytes, req_json, kv_json, limits)
+    phantom_ext_host::run_dispatch(wasm_bytes, req_json, kv_json, limits)
         .map(|res| res.to_json())
         .map_err(|e| JsError::new(&e))
 }
