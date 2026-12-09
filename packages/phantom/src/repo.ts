@@ -3,6 +3,7 @@ import { SqlClient } from "effect/sql"
 import { unzipSync } from "fflate"
 import {
   BlobStore,
+  type PaymentProvider,
   RevisionStore,
   RouteLifecycleHook,
   SearchPort,
@@ -1076,7 +1077,7 @@ export const createTier = (input: {
     return (yield* sql<PhantomProductRow>`SELECT * FROM products WHERE id = ${id}`)[0]!
   })
 
-export const getTierCatalog = (tierId: string, provider?: "stripe" | "paddle") =>
+export const getTierCatalog = (tierId: string, provider?: PaymentProvider) =>
   Effect.gen(function*() {
     const sql = yield* SqlClient.SqlClient
     const rows = provider
@@ -1094,7 +1095,7 @@ export const getTierCatalog = (tierId: string, provider?: "stripe" | "paddle") =
     return rows[0] ?? null
   })
 
-export const listTierCatalogs = (provider?: "stripe" | "paddle") =>
+export const listTierCatalogs = (provider?: PaymentProvider) =>
   Effect.gen(function*() {
     const sql = yield* SqlClient.SqlClient
     if (provider) {
@@ -1109,7 +1110,7 @@ export const listTierCatalogs = (provider?: "stripe" | "paddle") =>
 
 export const upsertTierCatalog = (input: {
   readonly tier_id: string
-  readonly payment_provider: "stripe" | "paddle"
+  readonly payment_provider: PaymentProvider
   readonly external_product_id: string
   readonly external_price_monthly_id?: string | null
   readonly external_price_yearly_id?: string | null
@@ -1174,7 +1175,7 @@ export const upsertOffer = (input: {
   readonly name: string
   readonly code: string
   readonly tier_id: string
-  readonly payment_provider?: "stripe" | "paddle"
+  readonly payment_provider?: PaymentProvider
   readonly external_discount_id?: string | null
   readonly cadence?: "month" | "year"
   readonly currency?: string | null
@@ -1249,7 +1250,7 @@ export const getMemberSubscriptionByIdOrExternal = (idOrExternalId: string) =>
 export const upsertMemberSubscription = (input: {
   readonly id?: string
   readonly member_id: string
-  readonly payment_provider: "stripe" | "paddle"
+  readonly payment_provider: PaymentProvider
   readonly external_subscription_id: string
   readonly external_customer_id: string
   readonly external_price_id?: string | null

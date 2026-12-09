@@ -126,7 +126,7 @@ export interface CommentPortShape {
 }
 export class CommentPort extends Context.Service<CommentPort, CommentPortShape>()("@spookysh/phantom/ports/CommentPort") {}
 
-export type PaymentProvider = "stripe" | "paddle"
+export type PaymentProvider = "stripe"
 
 export type SubscriptionStatus =
   | "active"
@@ -243,7 +243,6 @@ export class PaymentError extends Data.TaggedError("PaymentError")<{
     | "UNAUTHORIZED"
     | "VALIDATION_ERROR"
     | "STAGING_BLOCKED"
-    | "DOMAIN_NOT_APPROVED"
     | "PROVIDER_ERROR"
     | "RATE_LIMITED"
   readonly provider?: PaymentProvider
@@ -251,27 +250,17 @@ export class PaymentError extends Data.TaggedError("PaymentError")<{
   readonly providerCode?: string
 }> {}
 
-export type PaymentDomainApprovalStatus =
-  | "approved"
-  | "pending_review"
-  | "in_review"
-  | "action_required"
-  | "rejected"
-  | "not_submitted"
-
 export interface PaymentProviderStatus {
   readonly provider: PaymentProvider | null
   readonly connected: boolean
   readonly livemode: boolean
-  /** Stripe publishable key (pk_...) or Paddle client-side token (live_.../test_...) */
+  /** Public client key (e.g. Stripe publishable key `pk_...`) */
   readonly clientPublicKey: string | null
   readonly defaultCurrency: string | null
-  /** Ready to accept live payments (Stripe charges_enabled; Paddle domain approved) */
+  /** Ready to accept live payments (e.g. Stripe `charges_enabled`) */
   readonly checkoutReady: boolean
-  /** Paddle-specific domain approval status; always "approved" for Stripe */
-  readonly domainApprovalStatus: PaymentDomainApprovalStatus
   /** Checkout UX capability advertised to Portal */
-  readonly checkoutMode: "redirect" | "overlay_or_redirect"
+  readonly checkoutMode: "redirect"
 }
 
 export interface SyncTierCatalogInput {
@@ -283,7 +272,7 @@ export interface SyncTierCatalogInput {
   readonly monthlyPriceCents: number | null
   readonly yearlyPriceCents: number | null
   readonly trialDays: number
-  /** Paddle tax category (e.g. "saas" | "digital-goods" | "ebooks"); ignored by Stripe */
+  /** Optional provider tax code/category (e.g. Stripe `txcd_...`; defaults to `txcd_10503005`) */
   readonly taxCategory?: string | null
   readonly existingExternalProductId: string | null
   readonly existingExternalPriceMonthlyId: string | null
@@ -334,13 +323,11 @@ export interface CreateCheckoutSessionInput {
 
 export interface CreateCheckoutSessionResult {
   readonly provider: PaymentProvider
-  /** Stripe Checkout Session ID (cs_...) or Paddle Transaction ID (txn_...) */
+  /** Provider checkout session ID (e.g. Stripe `cs_...`) */
   readonly sessionId: string
-  /** Always populated: Stripe hosted URL OR https://<site>/_spooky/checkout?_ptxn=txn_... */
+  /** Hosted checkout redirect URL */
   readonly url: string
-  /** Populated for Paddle overlay checkout (txn_...) */
-  readonly overlayTransactionId?: string
-  /** Public client token (Paddle live_/test_ or Stripe pk_) */
+  /** Public client key (e.g. Stripe `pk_...`) */
   readonly clientPublicKey?: string | null
 }
 
@@ -355,7 +342,7 @@ export interface CreateBillingPortalSessionInput {
 export interface CreateBillingPortalSessionResult {
   readonly provider: PaymentProvider
   readonly url: string
-  readonly via: "stripe_billing_portal" | "stripe_setup_checkout" | "paddle_customer_portal"
+  readonly via: "stripe_billing_portal" | "stripe_setup_checkout"
 }
 
 export interface UpdateSubscriptionInput {

@@ -20,6 +20,12 @@ import {
 
 export const STRIPE_API_VERSION = "2026-11-18.endive"
 export const STRIPE_API_BASE_URL = "https://api.stripe.com"
+/**
+ * Official Stripe Tax Code for paid digital newsletters & paywalled articles:
+ * "Digital other news or documents - viewable only - subscription - with conditional rights".
+ * Required by Stripe Managed Payments (MoR) and ensures accurate Stripe Tax classification.
+ */
+export const DEFAULT_STRIPE_NEWSLETTER_TAX_CODE = "txcd_10503005"
 
 const encoder = new TextEncoder()
 
@@ -288,7 +294,6 @@ export class DirectStripePaymentAdapter implements PaymentPortShape {
       clientPublicKey: this.config.publishableKey ?? null,
       defaultCurrency: this.config.defaultCurrency ?? null,
       checkoutReady: this.config.chargesEnabled ?? true,
-      domainApprovalStatus: "approved",
       checkoutMode: "redirect"
     })
   }
@@ -304,6 +309,11 @@ export class DirectStripePaymentAdapter implements PaymentPortShape {
       if (input.description !== null) {
         prodParams.set("description", input.description)
       }
+      const stripeTaxCode =
+        input.taxCategory && input.taxCategory.startsWith("txcd_")
+          ? input.taxCategory
+          : DEFAULT_STRIPE_NEWSLETTER_TAX_CODE
+      prodParams.set("tax_code", stripeTaxCode)
       prodParams.set("metadata[spooky_tier_id]", input.tierId)
       if (input.siteId) {
         prodParams.set("metadata[spooky_site_id]", input.siteId)

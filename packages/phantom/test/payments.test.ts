@@ -4,20 +4,12 @@ import { hmacSha256, toHex } from "../src/crypto.ts"
 import { createPhantomHandler } from "../src/http/handler.ts"
 import { LEGACY_MEMBER_SESSION_COOKIE, MEMBER_SESSION_COOKIE } from "../src/http/members.ts"
 import {
+  DEFAULT_STRIPE_NEWSLETTER_TAX_CODE,
   DirectStripePaymentAdapter,
   NoopPaymentLayer,
-  PADDLE_API_VERSION,
-  PADDLE_LIVE_API_BASE_URL,
-  PADDLE_SANDBOX_API_BASE_URL,
-  PaddleBillingPaymentAdapter,
   STRIPE_API_VERSION,
   createMockPaymentAdapter,
   extractStripeSubscriptionPeriod,
-  getCurrencyDecimalPlaces,
-  majorUnitsToMinorUnits,
-  makeMockPaymentLayer,
-  toPaddleMinorUnitString,
-  verifyPaddleWebhookSignature,
   verifyStripeWebhookSignature
 } from "../src/payments/index.ts"
 import { PaymentPort } from "../src/ports/index.ts"
@@ -29,8 +21,7 @@ import {
   listMemberSubscriptions,
   listOffers,
   upsertMemberSubscription,
-  upsertOffer,
-  upsertTierCatalog
+  upsertOffer
 } from "../src/repo.ts"
 import { createTestHarness } from "./harness.ts"
 
@@ -167,6 +158,12 @@ describe("DirectStripePaymentAdapter (Stripe 2026-11-18.endive)", () => {
         expect(c.headers["idempotency-key"]).toBeTruthy()
       }
     }
+
+    // Verify product creation sets live-verified newsletter tax code txcd_10503005 by default
+    const productCall = calls.find((c) => c.url.endsWith("/v1/products"))!
+    const productParams = new URLSearchParams(productCall.body ?? "")
+    expect(productParams.get("tax_code")).toBe(DEFAULT_STRIPE_NEWSLETTER_TAX_CODE)
+    expect(DEFAULT_STRIPE_NEWSLETTER_TAX_CODE).toBe("txcd_10503005")
 
     // Verify checkout payload obeys Endive rules: NO payment_method_types, NO application_fee_percent, NO automatic_tax by default
     const checkoutCall = calls.find((c) => c.url.endsWith("/v1/checkout/sessions"))!
@@ -321,308 +318,6 @@ describe("DirectStripePaymentAdapter (Stripe 2026-11-18.endive)", () => {
   })
 })
 
-describe("PaddleBillingPaymentAdapter (Paddle-Version: 1)", () => {
-  test("pins Paddle-Version: 1, selects sandbox vs live URL, formats minor-unit strings for JPY=0 & USD=2", async () => {
-    expect(getCurrencyDecimalPlaces("JPY")).toBe(0)
-    expect(getCurrencyDecimalPlaces("USD")).toBe(2)
-    expect(getCurrencyDecimalPlaces("KWD")).toBe(3)
-    expect(majorUnitsToMinorUnits(1000, "JPY")).toBe(1000)
-    expect(majorUnitsToMinorUnits(10, "USD")).toBe(1000)
-    expect(toPaddleMinorUnitString(1000, "JPY")).toBe("1000")
-    expect(toPaddleMinorUnitString(1500, "USD")).toBe("1500")
-
-    const { fetchImpl, calls } = makeStubFetch((req) => {
-      if (req.url.endsWith("/products") && req.method === "POST") {
-        return { body: { data: { id: "pro_01jpy" } } }
-      }
-      if (req.url.endsWith("/prices") && req.method === "POST") {
-        const body = JSON.parse(req.body ?? "{}") as { billing_cycle?: { interval?: string } }
-        return { body: { data: { id: body.billing_cycle?.interval === "year" ? "pri_yr_jpy" : "pri_mo_jpy" } } }
-      }
-      return { status: 404, body: {} }
-    })
-
-    const sandboxAdapter = new PaddleBillingPaymentAdapter({
-      apiKey: "pdl_sdbx_apikey_test",
-      clientToken: "test_123456789012345678901234567",
-      fetchImpl
-    })
-
-    const status = await Effect.runPromise(sandboxAdapter.getStatus())
-    expect(status.provider).toBe("paddle")
-    expect(status.livemode).toBe(false)
-    expect(status.checkoutMode).toBe("overlay_or_redirect")
-
-    const catalog = await Effect.runPromise(
-      sandboxAdapter.syncTierCatalog({
-        tierId: "tier_jp",
-        siteId: "site_jp",
-        name: "Tokyo Pro",
-        description: "Japanese tier",
-        currency: "jpy",
-        monthlyPriceCents: 1000,
-        yearlyPriceCents: 10000,
-        trialDays: 14,
-        taxCategory: "digital-goods",
-        existingExternalProductId: null,
-        existingExternalPriceMonthlyId: null,
-        existingExternalPriceYearlyId: null
-      })
-    )
-
-    expect(catalog).toEqual({
-      provider: "paddle",
-      externalProductId: "pro_01jpy",
-      externalPriceMonthlyId: "pri_mo_jpy",
-      externalPriceYearlyId: "pri_yr_jpy"
-    })
-
-    expect(calls.length).toBe(3)
-    for (const c of calls) {
-      expect(c.url.startsWith(PADDLE_SANDBOX_API_BASE_URL)).toBe(true)
-      expect(c.headers["paddle-version"]).toBe(PADDLE_API_VERSION)
-    }
-
-    const prodBody = JSON.parse(calls[0]!.body ?? "{}")
-    expect(prodBody.tax_category).toBe("digital-goods")
-    const moPriceBody = JSON.parse(calls[1]!.body ?? "{}")
-    expect(moPriceBody.unit_price).toEqual({ amount: "1000", currency_code: "JPY" })
-    expect(moPriceBody.trial_period).toEqual({ interval: "day", frequency: 14 })
-    const yrPriceBody = JSON.parse(calls[2]!.body ?? "{}")
-    expect(yrPriceBody.unit_price).toEqual({ amount: "10000", currency_code: "JPY" })
-  })
-
-  test("recovers 409 customer_already_exists by reactivating archived customer, creates Transaction with custom_data & checkout.url", async () => {
-    const { fetchImpl, calls } = makeStubFetch((req) => {
-      if (req.url === `${PADDLE_LIVE_API_BASE_URL}/customers` && req.method === "POST") {
-        return {
-          status: 409,
-          body: {
-            error: {
-              type: "request_error",
-              code: "customer_already_exists",
-              detail: "customer email conflicts with customer of id ctm_archived_1"
-            }
-          }
-        }
-      }
-      if (req.url.includes("/customers?email=") && req.method === "GET") {
-        return {
-          body: {
-            data: [{ id: "ctm_archived_1", email: "returning@example.test", status: "archived" }]
-          }
-        }
-      }
-      if (req.url === `${PADDLE_LIVE_API_BASE_URL}/customers/ctm_archived_1` && req.method === "PATCH") {
-        return {
-          body: {
-            data: { id: "ctm_archived_1", email: "returning@example.test", status: "active" }
-          }
-        }
-      }
-      if (req.url === `${PADDLE_LIVE_API_BASE_URL}/transactions` && req.method === "POST") {
-        return {
-          body: {
-            data: {
-              id: "txn_01paddle",
-              checkout: { url: `${SITE_URL}/_spooky/checkout?_ptxn=txn_01paddle` }
-            }
-          }
-        }
-      }
-      return { status: 404, body: {} }
-    })
-
-    const liveAdapter = new PaddleBillingPaymentAdapter({
-      apiKey: "pdl_live_apikey_123",
-      clientToken: "live_123456789012345678901234567",
-      fetchImpl
-    })
-
-    const checkout = await Effect.runPromise(
-      liveAdapter.createCheckoutSession({
-        siteId: "site_42",
-        siteUrl: SITE_URL,
-        memberId: "mem_99",
-        externalCustomerId: null,
-        customerEmail: "returning@example.test",
-        customerName: "Returning Reader",
-        externalPriceId: "pri_mo_usd",
-        tierId: "tier_pro",
-        trialDays: null,
-        externalDiscountId: "dsc_launch",
-        offerId: "off_launch",
-        successUrl: `${SITE_URL}/?checkout=success`,
-        cancelUrl: `${SITE_URL}/?checkout=cancel`,
-        idempotencyKey: "chk:paddle:1"
-      })
-    )
-
-    expect(checkout).toEqual({
-      provider: "paddle",
-      sessionId: "txn_01paddle",
-      url: `${SITE_URL}/_spooky/checkout?_ptxn=txn_01paddle`,
-      overlayTransactionId: "txn_01paddle",
-      clientPublicKey: "live_123456789012345678901234567"
-    })
-
-    // Verify exact 4-step sequence: POST /customers (409) -> GET /customers?email=...&status=active,archived -> PATCH reactivate -> POST /transactions
-    expect(calls.map((c) => `${c.method} ${new URL(c.url).pathname}`)).toEqual([
-      "POST /customers",
-      "GET /customers",
-      "PATCH /customers/ctm_archived_1",
-      "POST /transactions"
-    ])
-    expect(calls[1]!.url).toContain("status=active,archived")
-    expect(JSON.parse(calls[2]!.body ?? "{}")).toEqual({ status: "active" })
-
-    const txnBody = JSON.parse(calls[3]!.body ?? "{}")
-    expect(txnBody.customer_id).toBe("ctm_archived_1")
-    expect(txnBody.discount_id).toBe("dsc_launch")
-    expect(txnBody.checkout).toEqual({ url: `${SITE_URL}/_spooky/checkout` })
-    expect(txnBody.custom_data).toEqual({
-      spooky_site_id: "site_42",
-      spooky_member_id: "mem_99",
-      spooky_tier_id: "tier_pro",
-      spooky_offer_id: "off_launch"
-    })
-  })
-
-  test("handles Customer Portal sessions, Discounts, and Subscription cancel/resume/switch", async () => {
-    const { fetchImpl, calls } = makeStubFetch((req) => {
-      if (req.url.endsWith("/customers/ctm_1/portal-sessions") && req.method === "POST") {
-        return {
-          body: {
-            data: {
-              id: "cpls_1",
-              urls: {
-                general: { overview: "https://customer-portal.paddle.com/overview" },
-                subscriptions: [{ subscription_id: "sub_p1", url: "https://customer-portal.paddle.com/sub_p1?tok=abc" }]
-              }
-            }
-          }
-        }
-      }
-      if (req.url.endsWith("/subscriptions/sub_p1/cancel") && req.method === "POST") {
-        return {
-          body: {
-            data: {
-              id: "sub_p1",
-              status: "active",
-              scheduled_change: { action: "cancel", effective_at: "2027-01-01T00:00:00Z" },
-              current_billing_period: { ends_at: "2027-01-01T00:00:00Z" }
-            }
-          }
-        }
-      }
-      if (req.url.endsWith("/subscriptions/sub_p1") && req.method === "PATCH") {
-        const body = JSON.parse(req.body ?? "{}") as { scheduled_change?: null; items?: unknown[] }
-        return {
-          body: {
-            data: {
-              id: "sub_p1",
-              status: "active",
-              scheduled_change: body.scheduled_change === null ? null : undefined,
-              current_billing_period: { ends_at: "2027-01-01T00:00:00Z" }
-            }
-          }
-        }
-      }
-      if (req.url.endsWith("/discounts") && req.method === "POST") {
-        return { body: { data: { id: "dsc_01" } } }
-      }
-      return { status: 404, body: {} }
-    })
-
-    const adapter = new PaddleBillingPaymentAdapter({ apiKey: "pdl_live_apikey_x", fetchImpl })
-
-    const portal = await Effect.runPromise(
-      adapter.createBillingPortalSession({
-        externalCustomerId: "ctm_1",
-        externalSubscriptionIds: ["sub_p1"],
-        returnUrl: `${SITE_URL}/`,
-        flow: "manage",
-        idempotencyKey: "p:1"
-      })
-    )
-    expect(portal).toEqual({
-      provider: "paddle",
-      url: "https://customer-portal.paddle.com/sub_p1?tok=abc",
-      via: "paddle_customer_portal"
-    })
-
-    const canceled = await Effect.runPromise(
-      adapter.updateSubscription({
-        externalSubscriptionId: "sub_p1",
-        cancelAtPeriodEnd: true,
-        idempotencyKey: "s:cancel"
-      })
-    )
-    expect(canceled.cancelAtPeriodEnd).toBe(true)
-
-    const resumed = await Effect.runPromise(
-      adapter.updateSubscription({
-        externalSubscriptionId: "sub_p1",
-        cancelAtPeriodEnd: false,
-        idempotencyKey: "s:resume"
-      })
-    )
-    expect(resumed.cancelAtPeriodEnd).toBe(false)
-
-    const switched = await Effect.runPromise(
-      adapter.updateSubscription({
-        externalSubscriptionId: "sub_p1",
-        newExternalPriceId: "pri_yr_usd",
-        prorationMode: "prorate_next_period",
-        idempotencyKey: "s:switch"
-      })
-    )
-    expect(switched.status).toBe("active")
-
-    const discount = await Effect.runPromise(
-      adapter.createOfferDiscount({
-        offerId: "off_p1",
-        name: "$5 Off Forever",
-        code: "FIVEOFF",
-        discountType: "fixed",
-        amount: 500,
-        currency: "usd",
-        duration: "forever",
-        durationInMonths: null,
-        restrictToPriceIds: ["pri_mo_usd"]
-      })
-    )
-    expect(discount).toEqual({ provider: "paddle", externalDiscountId: "dsc_01" })
-
-    // Verify exact Paddle request bodies
-    expect(JSON.parse(calls[1]!.body ?? "{}")).toEqual({ effective_from: "next_billing_period" })
-    expect(JSON.parse(calls[2]!.body ?? "{}")).toEqual({ scheduled_change: null })
-    expect(JSON.parse(calls[3]!.body ?? "{}")).toEqual({
-      items: [{ price_id: "pri_yr_usd", quantity: 1 }],
-      proration_billing_mode: "prorated_next_billing_period"
-    })
-    const discountBody = JSON.parse(calls[4]!.body ?? "{}")
-    expect(discountBody.type).toBe("flat")
-    expect(discountBody.amount).toBe("500")
-    expect(discountBody.currency_code).toBe("USD")
-    expect(discountBody.recur).toBe(true)
-    expect(discountBody.maximum_recurring_intervals).toBeNull()
-    expect(discountBody.restrict_to).toEqual(["pri_mo_usd"])
-  })
-
-  test("verifyPaddleWebhookSignature supports multi-h1 key rotation and rejects invalid signatures", async () => {
-    const secret = "pdl_ntfset_test_secret"
-    const body = JSON.stringify({ event_id: "evt_p1", event_type: "subscription.activated" })
-    const now = 1_750_000_000
-    const sigHex = toHex(await hmacSha256(new TextEncoder().encode(secret), `${now}:${body}`))
-
-    const rotatedHeader = `ts=${now};h1=0000000000000000000000000000000000000000000000000000000000000000;h1=${sigHex}`
-    expect(await verifyPaddleWebhookSignature(body, rotatedHeader, secret, { nowSeconds: now + 5 })).toBe(true)
-    expect(await verifyPaddleWebhookSignature(body, rotatedHeader, secret, { nowSeconds: now + 400 })).toBe(false)
-    expect(await verifyPaddleWebhookSignature(`${body}!`, rotatedHeader, secret, { nowSeconds: now + 5 })).toBe(false)
-  })
-})
-
 describe("NoopPaymentLayer", () => {
   test("reports disconnected and fails mutations with NOT_CONFIGURED", async () => {
     const status = await Effect.runPromise(
@@ -706,7 +401,6 @@ describe("Ghost 6.80 /members/api/* + SQLite Payment Repo + Export Parity", () =
     expect(siteBody.site.paid_members_enabled).toBe(true)
     expect(siteBody.site.payment_provider).toBe("stripe")
     expect(siteBody.site.checkout_mode).toBe("redirect")
-    expect(siteBody.site.paddle_client_token).toBeNull()
 
     // Seed paid tiers + offer via repo helpers
     const { proTier, vipTier, launchOffer } = await Effect.runPromise(
@@ -1014,62 +708,5 @@ describe("Ghost 6.80 /members/api/* + SQLite Payment Repo + Export Parity", () =
       })
     )
     expect(fifth.status).toBe(429)
-  })
-
-  test("Paddle MockPaymentLayer exposes Paddle site metadata & overlay transaction checkout via /members/api/*", async () => {
-    const harness = createTestHarness(SITE_URL)
-    const layer = Layer.merge(
-      harness.layer,
-      makeMockPaymentLayer({ provider: "paddle", livemode: false })
-    )
-    const handler = createPhantomHandler({ siteId: "site_paddle_1", siteUrl: SITE_URL, layer })
-
-    const siteRes = await handler(req("/members/api/site/"))
-    expect(siteRes.status).toBe(200)
-    const siteJson = (await siteRes.json()) as any
-    expect(siteJson.site.paid_members_enabled).toBe(true)
-    expect(siteJson.site.payment_provider).toBe("paddle")
-    expect(siteJson.site.paddle_client_token).toMatch(/^test_mock/)
-    expect(siteJson.site.paddle_environment).toBe("sandbox")
-    expect(siteJson.site.checkout_mode).toBe("overlay_or_redirect")
-
-    const tier = await Effect.runPromise(
-      Effect.gen(function*() {
-        const t = yield* createTier({
-          name: "Toolkit",
-          type: "paid",
-          monthly_price: 1500,
-          yearly_price: 15000,
-          currency: "usd"
-        })
-        yield* upsertTierCatalog({
-          tier_id: t.id,
-          payment_provider: "paddle",
-          external_product_id: "pro_toolkit",
-          external_price_monthly_id: "pri_toolkit_mo",
-          external_price_yearly_id: "pri_toolkit_yr",
-          tax_category: "saas"
-        })
-        return t
-      }).pipe(Effect.provide(layer))
-    )
-
-    const chkRes = await handler(
-      req("/members/api/create-checkout-session/", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          tierId: tier.id,
-          cadence: "month",
-          customerEmail: "buyer@example.test"
-        })
-      })
-    )
-    expect(chkRes.status).toBe(200)
-    const chkJson = (await chkRes.json()) as any
-    expect(chkJson.provider).toBe("paddle")
-    expect(chkJson.transactionId).toMatch(/^txn_mock_/)
-    expect(chkJson.clientToken).toMatch(/^test_mock/)
-    expect(chkJson.url).toContain("/_spooky/checkout?_ptxn=txn_mock_")
   })
 })

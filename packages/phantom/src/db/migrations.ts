@@ -144,7 +144,7 @@ const MIGRATION_STATEMENTS: ReadonlyArray<string> = [
   )`,
   `CREATE TABLE IF NOT EXISTS payment_tier_catalog (
     tier_id TEXT NOT NULL,
-    payment_provider TEXT NOT NULL CHECK (payment_provider IN ('stripe', 'paddle')),
+    payment_provider TEXT NOT NULL CHECK (payment_provider IN ('stripe')),
     external_product_id TEXT NOT NULL,
     external_price_monthly_id TEXT,
     external_price_yearly_id TEXT,
@@ -158,7 +158,7 @@ const MIGRATION_STATEMENTS: ReadonlyArray<string> = [
     name TEXT NOT NULL,
     code TEXT NOT NULL UNIQUE,
     tier_id TEXT NOT NULL,
-    payment_provider TEXT NOT NULL DEFAULT 'stripe' CHECK (payment_provider IN ('stripe', 'paddle')),
+    payment_provider TEXT NOT NULL DEFAULT 'stripe' CHECK (payment_provider IN ('stripe')),
     external_discount_id TEXT,
     cadence TEXT NOT NULL DEFAULT 'month',
     currency TEXT,
@@ -176,7 +176,7 @@ const MIGRATION_STATEMENTS: ReadonlyArray<string> = [
   `CREATE TABLE IF NOT EXISTS member_subscriptions (
     id TEXT PRIMARY KEY,
     member_id TEXT NOT NULL,
-    payment_provider TEXT NOT NULL CHECK (payment_provider IN ('stripe', 'paddle')),
+    payment_provider TEXT NOT NULL CHECK (payment_provider IN ('stripe')),
     external_subscription_id TEXT NOT NULL,
     external_customer_id TEXT NOT NULL,
     external_price_id TEXT,

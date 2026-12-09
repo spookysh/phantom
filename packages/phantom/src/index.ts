@@ -164,30 +164,21 @@ export { ADMIN_SESSION_COOKIE } from "./http/admin.ts"
 export { MEMBER_SESSION_COOKIE, LEGACY_MEMBER_SESSION_COOKIE } from "./http/members.ts"
 
 export {
+  DEFAULT_STRIPE_NEWSLETTER_TAX_CODE,
   DirectStripePaymentAdapter,
   NoopPaymentAdapter,
   NoopPaymentLayer,
-  PADDLE_API_VERSION,
-  PADDLE_LIVE_API_BASE_URL,
-  PADDLE_SANDBOX_API_BASE_URL,
-  PaddleBillingPaymentAdapter,
   STRIPE_API_BASE_URL,
   STRIPE_API_VERSION,
   createMockPaymentAdapter,
   extractStripeSubscriptionPeriod,
-  getCurrencyDecimalPlaces,
-  majorUnitsToMinorUnits,
   makeDirectStripePaymentLayer,
   makeMockPaymentLayer,
-  makePaddleBillingPaymentLayer,
-  toPaddleMinorUnitString,
-  verifyPaddleWebhookSignature,
   verifyStripeWebhookSignature
 } from "./payments/index.ts"
 export type {
   DirectStripePaymentAdapterConfig,
   MockPaymentOptions,
   MockPaymentState,
-  PaddleBillingPaymentAdapterConfig,
   StripeSubscriptionLike
 } from "./payments/index.ts"

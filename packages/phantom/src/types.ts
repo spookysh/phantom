@@ -8,6 +8,7 @@ import type {
   ExtensionStoragePort,
   KvStore,
   MailPort,
+  PaymentProvider,
   RevisionStore,
   RouteLifecycleHook,
   SearchPort,
@@ -159,7 +160,7 @@ export interface PhantomBenefitRow {
 
 export interface PhantomPaymentTierCatalogRow {
   readonly tier_id: string
-  readonly payment_provider: "stripe" | "paddle"
+  readonly payment_provider: PaymentProvider
   readonly external_product_id: string
   readonly external_price_monthly_id: string | null
   readonly external_price_yearly_id: string | null
@@ -173,7 +174,7 @@ export interface PhantomOfferRow {
   readonly name: string
   readonly code: string
   readonly tier_id: string
-  readonly payment_provider: "stripe" | "paddle"
+  readonly payment_provider: PaymentProvider
   readonly external_discount_id: string | null
   readonly cadence: "month" | "year"
   readonly currency: string | null
@@ -192,7 +193,7 @@ export interface PhantomOfferRow {
 export interface PhantomMemberSubscriptionRow {
   readonly id: string
   readonly member_id: string
-  readonly payment_provider: "stripe" | "paddle"
+  readonly payment_provider: PaymentProvider
   readonly external_subscription_id: string
   readonly external_customer_id: string
   readonly external_price_id: string | null

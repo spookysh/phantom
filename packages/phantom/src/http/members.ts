@@ -177,7 +177,6 @@ const mapPaymentErrorToResponse = (err: PaymentError): Response => {
     case "VALIDATION_ERROR":
       return ghostError(err.message, 400, "ValidationError")
     case "STAGING_BLOCKED":
-    case "DOMAIN_NOT_APPROVED":
       return ghostError(err.message, 403, "NoPermissionError")
     case "RATE_LIMITED":
       return ghostError(err.message, 429, "TooManyRequestsError")
@@ -342,7 +341,6 @@ const getOptionalPaymentStatus = () =>
           clientPublicKey: null,
           defaultCurrency: null,
           checkoutReady: false,
-          domainApprovalStatus: "not_submitted",
           checkoutMode: "redirect"
         }
     return { port: maybePort.value, status }
@@ -459,12 +457,6 @@ export const handleMembersApi = (
               })),
             newsletters,
             payment_provider: paymentStatus?.provider ?? null,
-            paddle_client_token:
-              paymentStatus?.provider === "paddle" ? paymentStatus.clientPublicKey : null,
-            paddle_environment:
-              paymentStatus?.provider === "paddle"
-                ? (paymentStatus.livemode ? "production" : "sandbox")
-                : null,
             checkout_mode: paymentStatus?.checkoutMode ?? "redirect"
           }
         },
@@ -837,9 +829,7 @@ export const handleMembersApi = (
         url: session.url,
         sessionId: session.sessionId,
         publicKey,
-        provider: session.provider,
-        transactionId: session.overlayTransactionId ?? null,
-        clientToken: session.provider === "paddle" ? publicKey : null
+        provider: session.provider
       })
     }
 

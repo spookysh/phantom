@@ -6,7 +6,6 @@ import {
   type CreateCheckoutSessionResult,
   type CreateOfferDiscountInput,
   type CreateOfferDiscountResult,
-  type PaymentDomainApprovalStatus,
   PaymentError,
   PaymentPort,
   type PaymentPortShape,
@@ -18,7 +17,6 @@ import {
   type UpdateSubscriptionInput,
   type UpdateSubscriptionResult
 } from "../ports/index.ts"
-import { normalizeSiteUrl } from "../types.ts"
 
 export interface MockPaymentOptions {
   readonly provider?: PaymentProvider
@@ -26,7 +24,6 @@ export interface MockPaymentOptions {
   readonly clientPublicKey?: string | null
   readonly defaultCurrency?: string
   readonly checkoutReady?: boolean
-  readonly domainApprovalStatus?: PaymentDomainApprovalStatus
 }
 
 export interface MockPaymentState {
@@ -63,16 +60,11 @@ export const createMockPaymentAdapter = (
   const clientPublicKey =
     opts?.clientPublicKey !== undefined
       ? opts.clientPublicKey
-      : provider === "paddle"
-        ? livemode
-          ? "live_mock00000000000000000000001"
-          : "test_mock00000000000000000000001"
-        : livemode
-          ? "pk_live_mock_000001"
-          : "pk_test_mock_000001"
+      : livemode
+        ? "pk_live_mock_000001"
+        : "pk_test_mock_000001"
   const defaultCurrency = (opts?.defaultCurrency ?? "usd").toLowerCase()
-  const domainApprovalStatus: PaymentDomainApprovalStatus = opts?.domainApprovalStatus ?? "approved"
-  const checkoutReady = opts?.checkoutReady ?? domainApprovalStatus === "approved"
+  const checkoutReady = opts?.checkoutReady ?? true
 
   let seq = 0
   const nextId = (prefix: string): string => {
@@ -99,15 +91,12 @@ export const createMockPaymentAdapter = (
         clientPublicKey,
         defaultCurrency,
         checkoutReady,
-        domainApprovalStatus,
-        checkoutMode: provider === "paddle" ? "overlay_or_redirect" : "redirect"
+        checkoutMode: "redirect"
       } satisfies PaymentProviderStatus),
 
     syncTierCatalog: (input: SyncTierCatalogInput) =>
       Effect.sync(() => {
-        const prodPrefix = provider === "paddle" ? "pro" : "prod"
-        const pricePrefix = provider === "paddle" ? "pri" : "price"
-        const externalProductId = input.existingExternalProductId ?? nextId(prodPrefix)
+        const externalProductId = input.existingExternalProductId ?? nextId("prod")
         state.products.set(externalProductId, {
           tierId: input.tierId,
           name: input.name,
@@ -116,7 +105,7 @@ export const createMockPaymentAdapter = (
 
         let externalPriceMonthlyId: string | null = null
         if (input.monthlyPriceCents !== null && input.monthlyPriceCents > 0) {
-          externalPriceMonthlyId = input.existingExternalPriceMonthlyId ?? nextId(pricePrefix)
+          externalPriceMonthlyId = input.existingExternalPriceMonthlyId ?? nextId("price")
           state.prices.set(externalPriceMonthlyId, {
             productId: externalProductId,
             interval: "month",
@@ -126,7 +115,7 @@ export const createMockPaymentAdapter = (
 
         let externalPriceYearlyId: string | null = null
         if (input.yearlyPriceCents !== null && input.yearlyPriceCents > 0) {
-          externalPriceYearlyId = input.existingExternalPriceYearlyId ?? nextId(pricePrefix)
+          externalPriceYearlyId = input.existingExternalPriceYearlyId ?? nextId("price")
           state.prices.set(externalPriceYearlyId, {
             productId: externalProductId,
             interval: "year",
@@ -144,7 +133,7 @@ export const createMockPaymentAdapter = (
 
     createOfferDiscount: (input: CreateOfferDiscountInput) =>
       Effect.sync(() => {
-        const externalDiscountId = nextId(provider === "paddle" ? "dsc" : "cpn")
+        const externalDiscountId = nextId("cpn")
         state.discounts.set(externalDiscountId, input)
         return {
           provider,
@@ -154,17 +143,13 @@ export const createMockPaymentAdapter = (
 
     createCheckoutSession: (input: CreateCheckoutSessionInput) =>
       Effect.sync(() => {
-        const sessionId = nextId(provider === "paddle" ? "txn" : "cs")
-        const url =
-          provider === "paddle"
-            ? `${normalizeSiteUrl(input.siteUrl)}/_spooky/checkout?_ptxn=${encodeURIComponent(sessionId)}`
-            : `https://checkout.stripe.com/c/pay/${encodeURIComponent(sessionId)}`
+        const sessionId = nextId("cs")
+        const url = `https://checkout.stripe.com/c/pay/${encodeURIComponent(sessionId)}`
 
         const result: CreateCheckoutSessionResult = {
           provider,
           sessionId,
           url,
-          ...(provider === "paddle" ? { overlayTransactionId: sessionId } : {}),
           clientPublicKey
         }
         state.checkouts.push({ input, result })
@@ -173,19 +158,12 @@ export const createMockPaymentAdapter = (
 
     createBillingPortalSession: (input: CreateBillingPortalSessionInput) =>
       Effect.sync(() => {
-        const portalId = nextId(provider === "paddle" ? "cpls" : "bps")
-        const result: CreateBillingPortalSessionResult =
-          provider === "paddle"
-            ? {
-                provider: "paddle",
-                url: `https://customer-portal.paddle.com/${portalId}?customer=${encodeURIComponent(input.externalCustomerId)}`,
-                via: "paddle_customer_portal"
-              }
-            : {
-                provider: "stripe",
-                url: `https://billing.stripe.com/p/session/${portalId}`,
-                via: "stripe_billing_portal"
-              }
+        const portalId = nextId("bps")
+        const result: CreateBillingPortalSessionResult = {
+          provider,
+          url: `https://billing.stripe.com/p/session/${portalId}`,
+          via: "stripe_billing_portal"
+        }
         state.portalSessions.push({ input, result })
         return result
       }),
@@ -247,7 +225,6 @@ export const NoopPaymentAdapter: PaymentPortShape = {
       clientPublicKey: null,
       defaultCurrency: null,
       checkoutReady: false,
-      domainApprovalStatus: "not_submitted",
       checkoutMode: "redirect"
     }),
   syncTierCatalog: () => notConfiguredError(),
