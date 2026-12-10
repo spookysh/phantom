@@ -9,5 +9,7 @@
    - Wire-level HTTP routes (`/ghost/api/*`, `/ghost/`, `/members/api/*`), cookies (`ghost-admin-api-session`), and Handlebars theme syntax (`{{ghost_head}}`, `{{ghost_foot}}`) stay 100% protocol-compatible.
 3. **Canonical Effect v4 (`effect@4.2.0`):**
    - Use `Context.Service`, `Schema.Struct`, `Schema.Literals`, `Data.TaggedError`, `Layer`, and strict TypeScript (`tsc --noEmit` 0 errors).
-4. **Process Safety:**
+4. **Zero Ghost API Divergence for Phantom UI:**
+   - NEVER modify, extend, or diverge from official Ghost 6.82 Admin/Content/Members API routes or schemas (`/ghost/api/*`, `/members/api/*`) to accommodate Phantom UI features. Phantom-native UI capabilities must compose purely over standard Ghost endpoints, client-side WASM, or separate `/_phantom/api/*` sidecar routes.
+5. **Process Safety:**
    - NEVER run `pkill`, `killall`, or kill shared processes; kill only child PIDs you spawned yourself.

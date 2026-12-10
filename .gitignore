@@ -1,6 +1,7 @@
 node_modules/
 dist/
 target/
+.cache/
 *.tsbuildinfo
 *.sqlite
 *.sqlite-wal

@@ -46,6 +46,15 @@ docker build -t spooky-phantom .
 docker run -p 3000:3000 -v phantom-data:/data spooky-phantom
 ```
 
+### Benchmarks (Phantom vs. Official Ghost)
+
+A reproducible hot-compute benchmark suite comparing Phantom (Native Rust, WASM `+simd128`, and TypeScript) against official upstream `@tryghost/*` packages on Node.js lives in [`benchmarks/`](./benchmarks/README.md) with measured results in [`benchmarks/RESULTS.md`](./benchmarks/RESULTS.md):
+
+```bash
+cd benchmarks && npm install --no-package-lock && cd ..
+pnpm bench
+```
+
 ## License
 
 MIT — see [LICENSE](./LICENSE).

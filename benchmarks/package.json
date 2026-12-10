@@ -1,0 +1,25 @@
+{
+  "name": "@spookysh/phantom-benchmarks",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Reproducible hot-compute benchmark suite comparing Phantom (Rust Native & WASM) against official upstream Ghost packages on Node.js.",
+  "scripts": {
+    "bench": "bun ./run.ts"
+  },
+  "dependencies": {
+    "@tryghost/html-to-plaintext": "1.0.18",
+    "@tryghost/kg-default-cards": "10.3.13",
+    "@tryghost/kg-default-nodes": "2.4.3",
+    "@tryghost/kg-lexical-html-renderer": "1.5.7",
+    "@tryghost/kg-markdown-html-renderer": "7.2.14",
+    "@tryghost/kg-mobiledoc-html-renderer": "7.2.3",
+    "@tryghost/nql": "0.14.2",
+    "csv-parse": "7.0.3",
+    "downsize": "0.0.8",
+    "handlebars": "4.7.10",
+    "linkedom": "0.18.15",
+    "simple-dom": "1.4.0"
+  }
+}
